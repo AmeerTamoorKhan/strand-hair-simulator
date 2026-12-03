@@ -103,7 +103,12 @@ const HR = [0.66, 0.95, 0.84];             // head ellipsoid radii (1 unit ≈ 1
 const PIV = [0, -0.75, -0.1];              // neck pivot (head local)
 const GRAV = 80;                            // 9.8 m/s² in scene units
 
-const EYES = [[-0.255,0.012,0.655],[0.255,0.012,0.655]], EYE_R = 0.105;
+const EX = 0.255, EY = 0.012, EZ = 0.628, EYE_R = 0.106, LID_R = EYE_R + 0.011;
+const EYES = [[-EX,EY,EZ],[EX,EY,EZ]];
+// lid opening (almond): upper / lower edge heights relative to the eye centre, dx from the eye centre (+ = outer corner)
+const lidUp = dx => 0.033 - 2.3*dx*dx + 0.085*dx, lidLo = dx => -0.034 + 2.5*dx*dx + 0.05*dx;
+const GLSL_EYE = `const float EX=${EX}, EY=${EY}, EZ=${EZ}, EYE_R=${EYE_R}, LID_R=${LID_R};
+float lidUp(float dx){ return 0.033-2.3*dx*dx+0.085*dx; } float lidLo(float dx){ return -0.034+2.5*dx*dx+0.05*dx; }`;
 const SKINS = [['Fair',[0.56,0.38,0.30],'#f1d3c2'],['Light',[0.46,0.29,0.20],'#e2b89c'],['Medium',[0.33,0.19,0.115],'#c28f6c'],
   ['Tan',[0.22,0.12,0.068],'#9a6a48'],['Deep',[0.09,0.05,0.032],'#5c3b28']];
 const IRIS = [['Brown',[0.10,0.045,0.018],'#4a2a14'],['Hazel',[0.20,0.12,0.035],'#7a5a2a'],['Green',[0.07,0.15,0.06],'#4f7a45'],
@@ -147,37 +152,48 @@ function updateHeadXf() {
 }
 
 // ---------------------------------------------------------------- sculpted head (signed distance field)
+const sstep = (a,b,x) => { const t = clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
 function sdE(x,y,z,cx,cy,cz,rx,ry,rz){const px=(x-cx)/rx,py=(y-cy)/ry,pz=(z-cz)/rz,k0=Math.sqrt(px*px+py*py+pz*pz),
   k1=Math.sqrt((px*px)/(rx*rx)+(py*py)/(ry*ry)+(pz*pz)/(rz*rz));return k1>1e-9?k0*(k0-1)/k1:-Math.min(rx,ry,rz);}
 function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*0.25;}
 const smax=(a,b,k)=>-smin(-a,-b,k);
 function sdCone(x,y,z,ax,ay,az,bx,by,bz,ra,rb){const px=x-ax,py=y-ay,pz=z-az,dx=bx-ax,dy=by-ay,dz=bz-az;
   const t=clamp((px*dx+py*dy+pz*dz)/(dx*dx+dy*dy+dz*dz),0,1);return Math.hypot(px-dx*t,py-dy*t,pz-dz*t)-(ra+(rb-ra)*t);}
-function headSDF(x,y,z){
-  const X=Math.abs(x);
-  let d=sdE(x,y,z, 0,0.12,-0.06, 0.68,0.80,0.86);                         // cranium
-  d=smin(d,sdE(x,y,z, 0,-0.36,0.16, 0.50,0.56,0.62),0.25);                // face mass
-  d=smin(d,sdE(X,y,z, 0.23,-0.56,0.0, 0.15,0.22,0.36),0.22);              // jaw
-  d=smin(d,sdE(x,y,z, 0,-0.80,0.58, 0.19,0.15,0.17),0.16);                // chin
-  d=smin(d,sdCone(x,y,z, 0,-0.45,-0.13, 0,-1.25,-0.12, 0.40,0.40),0.22);   // neck root
-  d=smin(d,sdE(X,y,z, 0.37,-0.10,0.47, 0.19,0.14,0.2),0.14);              // cheekbones
-  d=smin(d,sdE(x,y,z, 0,-0.44,0.55, 0.29,0.24,0.23),0.16);                // muzzle
-  d=smin(d,sdE(x,y,z, 0,0.215,0.60, 0.46,0.11,0.19),0.12);                // brow ridge
-  d=smax(d,-sdE(X,y,z, 0.255,0.02,0.715, 0.15,0.095,0.1),0.09);          // eye sockets
-  { // eyelids: shells around the eyeball, cut along almond-shaped curves
-    const dx=X-0.255, ey=y-0.012, sh=Math.hypot(dx,ey,z-0.655)-(EYE_R+0.012);
-    const up=0.028-2.1*dx*dx+0.07*dx, lo=-0.032+2.3*dx*dx+0.05*dx;
-    d=smin(d,Math.max(sh,up-ey),0.028); d=smin(d,Math.max(sh,ey-lo),0.028);
+function headSDF(x0,y,z){
+  const ox=x0, x=x0*(1+0.11*sstep(-0.05,-0.75,y)*sstep(-0.2,0.4,z)), X=Math.abs(x);   // taper the lower face (oval, not square)
+  let d=sdE(x,y,z, 0,0.12,-0.06, 0.66,0.80,0.86);                         // cranium
+  d=smin(d,sdE(x,y,z, 0,-0.34,0.18, 0.45,0.56,0.6),0.22);                 // face mass
+  d=smin(d,sdE(X,y,z, 0.22,-0.58,0.03, 0.15,0.21,0.37),0.2);              // jaw
+  d=smin(d,sdE(X,y,z, 0.3,-0.66,0.12, 0.1,0.1,0.2),0.16);                 // jaw angle
+  d=smin(d,sdE(x,y,z, 0,-0.80,0.555, 0.165,0.14,0.16),0.15);              // chin
+  d=smin(d,sdE(X,y,z, 0.36,-0.06,0.47, 0.17,0.11,0.2),0.15);              // cheekbones
+  d=smin(d,sdE(x,y,z, 0,-0.42,0.55, 0.25,0.2,0.21),0.16);                 // maxilla
+  d=smin(d,sdE(x,y,z, 0,0.225,0.6, 0.44,0.1,0.19),0.12);                  // brow ridge
+  d=smax(d,-sdE(X,y,z, 0.25,0.075,0.81, 0.15,0.065,0.085),0.06);          // soft orbit under the brow
+  d=smax(d,-sdE(X,y,z, EX,EY-0.005,0.745, 0.135,0.06,0.07),0.05);         // eye recess
+  { // eyelids: skin shell around the eyeball, opened along an almond-shaped edge
+    const dx=X-EX, ey=y-EY, sh=Math.hypot(dx,ey,z-EZ)-LID_R;
+    d=smin(d,smax(sh,lidUp(dx)-ey,0.007),0.03);
+    d=smin(d,smax(sh,ey-lidLo(dx),0.007),0.03);
   }
-  d=smin(d,sdCone(x,y,z, 0,0.09,0.735, 0,-0.245,0.915, 0.048,0.072),0.08); // nose bridge
-  d=smin(d,sdE(x,y,z, 0,-0.255,0.895, 0.066,0.062,0.064),0.045);          // tip
-  d=smin(d,sdE(X,y,z, 0.078,-0.288,0.83, 0.058,0.05,0.06),0.045);         // alae
-  d=smax(d,-sdE(X,y,z, 0.042,-0.318,0.858, 0.026,0.014,0.032),0.012);     // nostrils
-  d=smin(d,sdE(x,y,z, 0,-0.47,0.772, 0.17,0.046,0.066),0.05);             // upper lip
-  d=smin(d,sdE(x,y,z, 0,-0.567,0.762, 0.15,0.05,0.066),0.05);             // lower lip
-  d=smax(d,-sdE(x,y,z, 0,-0.52,0.84, 0.17,0.011,0.07),0.02);              // mouth line
-  d=smin(d,sdE(X,y,z, 0.655,-0.08,-0.08, 0.07,0.25,0.155),0.07);          // ears
-  d=smax(d,-sdE(X,y,z, 0.725,-0.07,-0.06, 0.05,0.155,0.088),0.03);        // concha
+  d=smin(d,sdCone(x,y,z, 0,0.11,0.725, 0,-0.235,0.895, 0.038,0.058),0.08);  // nose bridge
+  d=smin(d,sdE(x,y,z, 0,-0.248,0.882, 0.058,0.055,0.06),0.045);           // tip
+  d=smin(d,sdE(X,y,z, 0.066,-0.282,0.815, 0.046,0.04,0.05),0.04);         // alae
+  d=smax(d,-sdE(X,y,z, 0.034,-0.307,0.846, 0.02,0.011,0.026),0.012);      // nostrils
+  d=smax(d,-sdE(x,y,z, 0,-0.405,0.825, 0.024,0.05,0.022),0.014);          // philtrum
+  { // lips: cupid's bow, central tubercle, fuller lower lip, closed mouth line with soft corners
+    const yb=y-0.012*Math.exp(-(((X-0.045)/0.03)**2));
+    d=smin(d,sdE(X,yb,z, 0.055,-0.475,0.772, 0.105,0.038,0.058),0.035);
+    d=smin(d,sdE(x,y,z, 0,-0.49,0.79, 0.04,0.026,0.04),0.03);
+    d=smin(d,sdE(x,y,z, 0,-0.565,0.765, 0.125,0.044,0.058),0.035);
+    const ym=y+0.522-0.01*(X/0.14)**2;
+    d=smax(d,-sdE(x,ym,z, 0,0,0.83, 0.15,0.007,0.07),0.012);
+    d=smax(d,-sdE(X,y,z, 0.15,-0.522,0.705, 0.016,0.014,0.03),0.016);      // mouth corners
+    d=smax(d,-sdE(x,y,z, 0,-0.66,0.765, 0.11,0.028,0.04),0.04);           // mentolabial fold
+  }
+  const OX=Math.abs(ox); d=smin(d,sdE(OX,y,z, 0.645,-0.08,-0.08, 0.065,0.24,0.15),0.07);          // ears
+  d=smax(d,-sdE(OX,y,z, 0.71,-0.07,-0.06, 0.045,0.15,0.085),0.03);        // concha
+  d=smin(d,sdCone(x,y,z, 0,-0.45,-0.13, 0,-1.25,-0.12, 0.38,0.38),0.22);   // neck root
   return d;
 }
 // baked grids: xyz = outward normal, w = distance
@@ -255,7 +271,6 @@ const GC = GN[0]*GN[1]*GN[2];
 const gw = new Float32Array(GC), gvx = new Float32Array(GC), gvy = new Float32Array(GC), gvz = new Float32Array(GC);
 let gmin = [0,0,0], simTime = 0;
 
-const sstep = (a,b,x) => { const t = clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
 // keeps the space in front of the face clear: an invisible, smooth rounded shield hair slides around
 const SH_C = [0,-0.22,0.55], SH_R = [0.52,0.74,0.55];
 function faceShield(l, m) {
@@ -512,6 +527,7 @@ function prog(vs, fs) { const p = gl.createProgram(); gl.attachShader(p, sh(gl.V
   return {p, u}; }
 
 const COMMON = `
+${GLSL_EYE}
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 uniform highp sampler3D uDens; uniform vec3 uGridMin; uniform vec3 uGridN; uniform float uInvH;
 float densAt(vec3 p){ return texture(uDens, ((p-uGridMin)*uInvH+0.5)/uGridN).r; }
@@ -562,26 +578,31 @@ void main(){
     float mp=radians(60.0+58.0*pow(k,1.1)-6.0*exp(-pow((aph-0.62)/0.2,2.0))+2.0*exp(-pow(aph/0.15,2.0)));
     float sc=smoothstep(mp+0.01,mp-0.16,polar)*0.85;
     // lips
-    float le=pow(q.x/0.17,2.0)+pow((q.y+0.518)/0.075,2.0);
+    float le=pow(q.x/0.155,2.0)+pow((q.y+0.52)/0.07,2.0);
     float lip=smoothstep(1.15,0.7,le)*smoothstep(0.66,0.76,q.z);
-    base=mix(base, base*vec3(0.92,0.6,0.58), lip*0.6);
-    base*=1.0-0.75*smoothstep(0.012,0.0,abs(q.y+0.52+0.03*pow(q.x/0.17,2.0)))*smoothstep(0.17,0.12,abs(q.x))*step(0.7,q.z);
+    base=mix(base, base*vec3(0.95,0.42,0.45), lip*0.85);
+    base*=1.0-0.55*smoothstep(0.007,0.0,abs(q.y+0.522-0.01*pow(X/0.14,2.0)))*smoothstep(0.155,0.12,X)*step(0.7,q.z);
     // cheeks / nose warmth
     base*=mix(vec3(1.0), vec3(1.06,0.9,0.88), exp(-pow(length(vec2(X-0.33,q.y+0.22))/0.16,2.0))*step(0.3,q.z));
     base*=mix(vec3(1.0), vec3(1.05,0.88,0.86), exp(-pow(length(vec2(q.x,q.y+0.24))/0.09,2.0)));
-    oily=0.6+0.5*exp(-pow(length(vec2(q.x,q.y-0.32))/0.25,2.0))+0.5*exp(-pow(length(vec2(q.x,q.y+0.18))/0.1,2.0))+lip*0.6;
+    oily=0.5+0.35*exp(-pow(length(vec2(q.x,q.y-0.32))/0.25,2.0))+0.5*exp(-pow(length(vec2(q.x,q.y+0.2))/0.08,2.0))+lip*1.3;
     // eyebrows
     float t=(X-0.07)/0.36, yb=0.215+0.05*sin(t*2.7)-0.015*t, w=0.03*(1.0-0.55*t);
     brow=smoothstep(w,w*0.35,abs(q.y-yb))*step(0.0,t)*smoothstep(1.0,0.82,t)*smoothstep(0.55,0.66,q.z);
     brow*=0.55+0.45*smoothstep(0.3,0.8,vn(vec2(X*160.0-(q.y-yb)*60.0,(q.y-yb)*30.0+X*8.0)));
     vec3 browC=mix(uHair,vec3(0.02,0.012,0.008),0.55)*0.8;
-    base=mix(base,browC,brow*0.9);
+    base=mix(base,browC,brow*0.5);
     // lash lines
-    vec3 E=vec3(sign(q.x)*0.255,0.012,0.655); float de=length(q-E)-(0.105+0.012);
-    float dx=X-0.255, ey=q.y-0.012, up=0.028-2.1*dx*dx+0.07*dx, lo=-0.032+2.3*dx*dx+0.05*dx;
-    float edgeU=smoothstep(0.012,0.0,abs(ey-up))*smoothstep(0.02,0.0,de)*smoothstep(0.125,0.09,abs(dx));
-    float edgeL=smoothstep(0.008,0.0,abs(ey-lo))*smoothstep(0.02,0.0,de)*smoothstep(0.12,0.08,abs(dx));
-    base=mix(base,vec3(0.012,0.008,0.006),clamp(edgeU*1.0+edgeL*0.45,0.0,1.0));
+    vec3 E=vec3(sign(q.x)*EX,EY,EZ); float de=length(q-E)-LID_R;
+    float dx=X-EX, ey=q.y-EY, up=lidUp(dx), lo=lidLo(dx);
+    float edgeU=smoothstep(0.009,0.0,abs(ey-up-0.002))*smoothstep(0.016,0.0,de)*smoothstep(0.13,0.1,abs(dx));
+    float liner=smoothstep(0.016,0.0,ey-up)*step(up-0.004,ey)*smoothstep(0.02,0.0,de)*smoothstep(0.13,0.06,abs(dx))*smoothstep(-0.12,0.05,dx);
+    float edgeL=smoothstep(0.006,0.0,abs(ey-lo))*smoothstep(0.014,0.0,de)*smoothstep(0.12,0.08,abs(dx));
+    base=mix(base,vec3(0.012,0.008,0.006),clamp(edgeU*0.95+liner*0.5+edgeL*0.3,0.0,1.0));
+    float caruncle=exp(-pow(length(vec2(dx+0.118,ey+0.003))/0.016,2.0))*smoothstep(0.03,0.0,de);   // pink inner corner
+    base=mix(base,vec3(0.55,0.2,0.2)*0.8,caruncle*0.7);
+    float lidSh=smoothstep(0.06,0.0,ey-up)*step(0.0,ey-up)*smoothstep(0.05,0.0,de)*0.18;            // soft lid shading
+    base*=1.0-lidSh;
     base=mix(base,uHair*0.55,sc*0.9);
     ear=smoothstep(0.55,0.66,X)*smoothstep(0.3,0.15,abs(q.y+0.08));
     // occlusion and cast shadows from the sculpt
@@ -691,7 +712,7 @@ void main(){
   { vec3 sc=vec3(0.0,-0.22,0.55), sr=vec3(0.52,0.74,0.55)+mg; float k=length((ql-sc)/sr); if(k<1.0) ql=sc+(ql-sc)/max(k,1e-4); }  // face shield
   vec4 sd=sdfAt(ql);
   if(sd.w<mg) ql+=sd.xyz*(mg-sd.w);
-  for(int e=0;e<2;e++){ vec3 E=vec3(e==0?-0.255:0.255,0.012,0.655); vec3 r=ql-E; float l=length(r); if(l<0.12) ql=E+r*(0.12/max(l,1e-4)); }
+  for(int e=0;e<2;e++){ vec3 E=vec3(e==0?-EX:EX,EY,EZ); vec3 r=ql-E; float l=length(r); if(l<LID_R) ql=E+r*(LID_R/max(l,1e-4)); }
   p=uHeadR*ql+uHeadT;
   { vec4 bd=bodyAt(p-uBodyP); if(bd.w<mg) p+=bd.xyz*(mg-bd.w); }
   vTan=normalize(dp); vPos=p; vT=aT; vTone=aRnd.z*(0.82+0.36*gseed); vSeed=aRnd.x;
@@ -734,10 +755,12 @@ void main(){
 }`);
 
 // ---------------------------------------------------------------- meshes
-function traceMesh(Gd, fn, C, W, H, R0) { // star-shaped surface: trace each direction inward onto the SDF
+function traceMesh(Gd, fn, C, W, H, R0, warp) { // star-shaped surface: trace each direction inward onto the SDF
   const P_ = [], N_ = [], I = [];
   for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) {
-    const th = y/H*Math.PI, ph = x/W*Math.PI*2, u = [Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph)];
+    let th = y/H*Math.PI, ph = x/W*Math.PI*2;
+    if (warp) { th = th + 0.27*Math.sin(2*th); ph = ph - 0.58*Math.sin(ph); }   // more vertices on the face
+    const u = [Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph)];
     let t = R0, q = [0,0,0];
     for (let it = 0; it < 400; it++) {
       q = [C[0]+u[0]*t, C[1]+u[1]*t, C[2]+u[2]*t];
@@ -783,6 +806,72 @@ function mkMesh(P_, I, flip, NN) {
   return {vao, n: I.length};
 }
 let headM, eyeM, bodyM;
+
+// ---------------------------------------------------------------- eyelashes & eyebrows (short strands on the face)
+function buildFuzz() {
+  seed = 9001;
+  const V = [];   // per vertex: pos(3), tangent(3), t, kind (0 lash, 1 brow)
+  const push = (pts, kind) => { for (let k = 0; k < pts.length-1; k++) for (const m of [k, k+1]) {
+    const a = pts[Math.max(0,m-1)], b = pts[Math.min(pts.length-1,m+1)], tg = [b[0]-a[0], b[1]-a[1], b[2]-a[2]], l = Math.hypot(...tg)||1;
+    V.push(...pts[m], tg[0]/l, tg[1]/l, tg[2]/l, m/(pts.length-1), kind); } };
+  const norm = v => { const l = Math.hypot(...v)||1; return v.map(x => x/l); };
+  for (const sx of [-1, 1]) {
+    // lashes along both lid edges: curl up and out, longest at the outer third
+    for (const [cnt, upper] of [[95, true], [30, false]]) for (let k = 0; k < cnt; k++) {
+      const u = (k + rnd()*0.8)/cnt, dx = -0.112 + 0.226*u, edge = upper ? lidUp(dx) : lidLo(dx);
+      if (upper ? edge - lidLo(dx) < 0.006 : lidUp(dx) - edge < 0.006) continue;
+      const lx = dx, ly = edge + (upper ? 0.002 : -0.002);
+      const lz = Math.sqrt(Math.max(0, LID_R*LID_R - lx*lx - ly*ly)) + 0.001;
+      const p0 = [sx*(EX+lx), EY+ly, EZ+lz], n = norm([sx*lx, ly, lz]);
+      const prof = upper ? 0.028 + 0.05*Math.sin(Math.PI*Math.min(1, (u+0.15)/1.05))*(0.7+0.3*u) : 0.007 + 0.011*Math.sin(Math.PI*u);
+      const L = prof*(0.75 + 0.5*rnd()), out = sx*(0.25 + 0.9*Math.max(0, u-0.45))*(upper ? 1 : 0.6);
+      let p = p0.slice(), dir = norm([n[0]*0.8 + out, upper ? 0.35 : -0.55, n[2]*0.8]); const pts = [p.slice()];
+      for (let j = 1; j <= 5; j++) {
+        const curl = upper ? 0.32 : -0.15;   // curve upward (lower lashes droop)
+        dir = norm([dir[0], dir[1] + curl*0.35, dir[2] - Math.abs(curl)*0.12]);
+        p = p.map((v,i) => v + dir[i]*L/5); pts.push(p.slice());
+      }
+      push(pts, 0);
+    }
+    // eyebrows: short hairs lying on the skin, pointing up at the head of the brow and outward along the tail
+    for (let k = 0; k < 520; k++) {
+      const t = Math.pow(rnd(), 0.9), X = 0.075 + 0.345*t, yb = 0.218 + 0.05*Math.sin(t*2.7) - 0.018*t, w = 0.03*(1 - 0.6*t);
+      const v = (rnd()*2 - 1), Y = yb + v*w*(0.9 - 0.3*Math.abs(v));
+      const q = projectToSurface([sx*X, Y, 0.9], 0.003); sdfSample(q[0], q[1], q[2]); const n = [sNx, sNy, sNz];
+      const slope = 0.05*2.7*Math.cos(t*2.7) - 0.018;
+      let d2 = [0.3, 1]; const k2 = Math.min(1, t/0.3); d2 = norm([d2[0]*(1-k2) + 1*k2, d2[1]*(1-k2) + (slope*2.5 - 0.1*v)*k2]);
+      let dir = [sx*d2[0], d2[1], 0]; const dn = dir[0]*n[0]+dir[1]*n[1]+dir[2]*n[2];
+      dir = norm(dir.map((x,i) => x - n[i]*dn + n[i]*0.18));
+      const L = (0.035 + 0.025*rnd())*(1 - 0.35*t); let p = q.slice(); const pts = [p.slice()];
+      for (let j = 1; j <= 3; j++) { dir = norm(dir.map((x,i) => x - n[i]*0.12)); p = p.map((x,i) => x + dir[i]*L/3); pts.push(p.slice()); }
+      push(pts, 1);
+    }
+  }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
+  [[0,3,0],[1,3,12],[2,1,24],[3,1,28]].forEach(([l,n,o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 32, o); });
+  gl.bindVertexArray(null);
+  return {vao, n: V.length/8};
+}
+const fuzzP = prog(`#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aTan; layout(location=2) in float aT; layout(location=3) in float aKind;
+uniform mat4 uVP; uniform mat3 uR; uniform vec3 uT;
+out vec3 vW; out vec3 vTan; out float vT; out float vKind;
+void main(){ vW=uR*aPos+uT; vTan=uR*aTan; vT=aT; vKind=aKind; gl_Position=uVP*vec4(vW,1.0); }`,
+`#version 300 es
+precision highp float;
+in vec3 vW; in vec3 vTan; in float vT; in float vKind; out vec4 o;
+uniform vec3 uKey, uCam, uHair;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+void main(){
+  vec3 T=normalize(vTan), V=normalize(uCam-vW), H=normalize(uKey+V);
+  float TL=dot(T,uKey), TH=dot(T,H);
+  vec3 base=vKind<0.5 ? vec3(0.006,0.005,0.005) : mix(uHair,vec3(0.02,0.012,0.008),0.5)*0.85;
+  vec3 c=base*(sqrt(max(0.0,1.0-TL*TL))*1.8+0.35) + vec3(0.12)*pow(sqrt(max(0.0,1.0-TH*TH)),80.0);
+  float a=(vKind<0.5?0.95:0.8)*(1.0-smoothstep(0.55,1.0,vT)*0.85);
+  o=vec4(pow(aces(c),vec3(1.0/2.2)),a);
+}`);
+let fuzzM;
 
 // ---------------------------------------------------------------- hair GPU data
 const guideTex = gl.createTexture();
@@ -1037,6 +1126,11 @@ function render() {
   gl.uniform3fv(eyeP.u.uCamL, camL); gl.uniform3fv(eyeP.u.uIris, IRIS[P.eye][1]);
   eyeM.forEach((m, i) => { gl.uniform3fv(eyeP.u.uEyeC, EYES[i]); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); });
 
+  // eyelashes & eyebrows
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(fuzzP.p); gl.uniformMatrix4fv(fuzzP.u.uVP, false, VP); gl.uniformMatrix3fv(fuzzP.u.uR, false, colMajor(R)); gl.uniform3fv(fuzzP.u.uT, T);
+  gl.uniform3fv(fuzzP.u.uKey, key); gl.uniform3fv(fuzzP.u.uCam, eye); gl.uniform3fv(fuzzP.u.uHair, hair);
+  gl.bindVertexArray(fuzzM.vao); gl.drawArrays(gl.LINES, 0, fuzzM.n);
   // hair
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(hairP.p); setCommon(hairP.u);
@@ -1057,9 +1151,9 @@ requestAnimationFrame(() => setTimeout(() => {
     HG = makeGrid(headSDF, [-1.0,-1.25,-1.1], 0.032, [63,76,75]);
     BG = makeGrid(bodyColSDF, [-2.0,-4.9,-0.9], 0.05, [81,94,37]);
     sdfTex = upload3D(HG); bodyTex = upload3D(BG);
-    headM = traceMesh(HG, headSDF, [0,-0.08,0.04], 360, 260, 1.7);
+    headM = traceMesh(HG, headSDF, [0,-0.08,0.04], 380, 280, 1.7, true);
     bodyM = [traceMesh(BG, bodySDF, [0,-1.6,-0.05], 240, 160, 1.9)];
-    eyeM = EYES.map(c => sphereMesh(c, EYE_R));
+    eyeM = EYES.map(c => sphereMesh(c, EYE_R)); fuzzM = buildFuzz();
     updateHeadXf(); buildGuides(); allocGuideTex(); buildChildren();
     msg.remove(); requestAnimationFrame(t => { last = t; frame(t); });
   } catch (err) { msg.textContent = 'Error: ' + err.message; console.error(err); }
