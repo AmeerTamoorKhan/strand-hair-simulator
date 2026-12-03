@@ -850,7 +850,7 @@ function uploadGuides() {
 }
 
 // ---------------------------------------------------------------- camera & input
-const cam = {th: 0.35, ph: 0.16, dist: 9, tgt: [0, -0.85, 0], user: false};
+const cam = {th: 0, ph: 0.16, dist: 9, tgt: [0, -0.85, 0], user: false};
 // keep the subject centred in the part of the screen the controls don't cover
 function framing() {
   const ui = document.getElementById('ui'), hidden = document.body.classList.contains('min');
@@ -944,7 +944,7 @@ for (const id of ['length','wave','curl','frizz','clump','density','stiff','damp
 }
 document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
   const a = b.dataset.a;
-  if (a === 'reset') { Object.assign(cam, {th: 0.35, ph: 0.16, user: false}); cam.dist = fitDistance(); head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
+  if (a === 'reset') { Object.assign(cam, {th: 0, ph: 0.16, user: false}); cam.dist = fitDistance(); head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
   head.anims.push({a, t: 0, dir: head.whip = -head.whip || 1});
 }));
 const idleB = document.getElementById('idle');
