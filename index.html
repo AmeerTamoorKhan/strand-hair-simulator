@@ -955,8 +955,8 @@ function fitDistance() { // whole bust + hair, with some air around it
   const f = framing(), t = Math.tan(0.31), a = innerWidth/innerHeight;
   return clamp(Math.max(5.4/(2*t*f.visH), 4.4/(2*t*a*f.visW)), 6, 22);
 }
-let dpr = 1;
-function resize() { dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth*dpr|0; cv.height = innerHeight*dpr|0; if (!cam.user) cam.dist = fitDistance(); }
+let dpr = 1, resScale = 1;   // resScale: adaptive render-resolution factor (see frame())
+function resize() { dpr = Math.max(1, Math.min(devicePixelRatio || 1, 2)*resScale); cv.width = innerWidth*dpr|0; cv.height = innerHeight*dpr|0; if (!cam.user) cam.dist = fitDistance(); }
 addEventListener('resize', resize); resize();
 const ptrs = new Map(); let mode = null, pinch = 0;
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -1065,17 +1065,25 @@ function animateHead(dt, t) {
 
 // ---------------------------------------------------------------- loop
 const stats = document.getElementById('stats');
-let last = performance.now(), acc = 0, fpsT = 0, frames = 0, fps = 0, clock = 0;
-const H_ = 1/120;
+let last = performance.now(), acc = 0, fpsT = 0, frames = 0, fps = 0, clock = 0, simMs = 0, slowT = 0, fastT = 0;
+const H_ = 1/120, H_MAX = 1/60;
 function frame(now) {
   let dt = Math.min(0.05, (now - last)/1000); last = now; acc += dt;
-  let n = 0;
-  while (acc >= H_ && n < 4) { animateHead(H_, clock); clock += H_; updateGrabTargets(); simStep(H_, false); acc -= H_; n++; }
-  if (n === 4) acc = 0;
+  // physics: 120 Hz steps, but never more than 2 per frame -- when frames are slow, take up to 2 larger steps (<= 1/60 s)
+  // instead of 4 small ones, so a slow frame doesn't make the next one slower (the old 4-step catch-up locked at ~20 fps)
+  const t0 = performance.now();
+  const steps = Math.min(2, Math.floor(acc/H_)), h = steps ? Math.min(H_MAX, acc/steps) : 0;
+  for (let n = 0; n < steps; n++) { animateHead(h, clock); clock += h; updateGrabTargets(); simStep(h, false); }
+  acc = steps ? Math.max(0, acc - steps*h) : acc; if (acc > H_) acc = 0;
+  simMs += (performance.now() - t0 - simMs)*0.1;
   uploadGuides();
   render();
+  // adaptive resolution: drop render resolution while below ~45 fps, raise it back when there is headroom
+  if (dt > 1/45) { slowT += dt; fastT = 0; } else if (dt < 1/58) { fastT += dt; slowT = 0; }
+  if (slowT > 0.75 && dpr > 1.001) { resScale = Math.max(0.35, resScale*0.85); resize(); slowT = 0; }
+  else if (fastT > 2 && resScale < 1) { resScale = Math.min(1, resScale/0.9); resize(); fastT = 0; }
   frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames/fpsT; frames = 0; fpsT = 0;
-    stats.textContent = `${fps.toFixed(0)} fps · ${G} simulated guides · ${(nChildren/1000).toFixed(0)}k rendered strands`; }
+    stats.textContent = `${fps.toFixed(0)} fps · ${G} simulated guides · ${(nChildren/1000).toFixed(0)}k rendered strands · physics ${simMs.toFixed(1)} ms · res ${dpr.toFixed(2)}×`; }
   requestAnimationFrame(frame);
 }
 
