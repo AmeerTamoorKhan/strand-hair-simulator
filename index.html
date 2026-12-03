@@ -354,7 +354,7 @@ function pickHair(mx, my) {
 }
 function rayPlane(mx, my, P0) { // camera ray through the cursor, hit on the plane through P0 facing the camera
   const f = view.f, r = view.r, u = view.u, t = Math.tan(0.31), a = innerWidth/innerHeight;
-  const nx = (mx/innerWidth)*2-1, ny = 1-(my/innerHeight)*2;
+  const nx = (mx/innerWidth)*2-1 + view.sx, ny = 1-(my/innerHeight)*2 - view.sy;
   const d = [0,1,2].map(k => f[k] + r[k]*nx*t*a + u[k]*ny*t);
   const den = d[0]*f[0]+d[1]*f[1]+d[2]*f[2], s = ((P0[0]-view.eye[0])*f[0]+(P0[1]-view.eye[1])*f[1]+(P0[2]-view.eye[2])*f[2])/den;
   return [view.eye[0]+d[0]*s, view.eye[1]+d[1]*s, view.eye[2]+d[2]*s];
@@ -850,9 +850,24 @@ function uploadGuides() {
 }
 
 // ---------------------------------------------------------------- camera & input
-const cam = {th: 0.35, ph: 0.06, dist: 7.6, tgt: [0, -1.05, 0]};
+const cam = {th: 0.35, ph: 0.16, dist: 9, tgt: [0, -0.85, 0], user: false};
+// keep the subject centred in the part of the screen the controls don't cover
+function framing() {
+  const ui = document.getElementById('ui'), hidden = document.body.classList.contains('min');
+  let sx = 0, sy = 0;
+  if (!hidden) {
+    const r = ui.getBoundingClientRect();
+    if (innerWidth <= 600) sy = (innerHeight - r.top) / innerHeight;          // bottom sheet
+    else sx = (innerWidth - r.left) / innerWidth;                             // side panel
+  }
+  return {sx, sy, visW: 1 - sx, visH: 1 - sy};
+}
+function fitDistance() { // whole bust + hair, with some air around it
+  const f = framing(), t = Math.tan(0.31), a = innerWidth/innerHeight;
+  return clamp(Math.max(5.4/(2*t*f.visH), 4.4/(2*t*a*f.visW)), 6, 22);
+}
 let dpr = 1;
-function resize() { dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth*dpr|0; cv.height = innerHeight*dpr|0; }
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth*dpr|0; cv.height = innerHeight*dpr|0; if (!cam.user) cam.dist = fitDistance(); }
 addEventListener('resize', resize); resize();
 const ptrs = new Map(); let mode = null, pinch = 0;
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -897,12 +912,12 @@ cv.addEventListener('pointermove', e => {
   if (mode === 'orbit') { cam.th -= dx*0.006; cam.ph = clamp(cam.ph + dy*0.005, -0.6, 1.2); }
   else if (mode === 'move') moveHead(dx, dy);
   else if (mode === 'turn') { head.atgt[0] = clamp(head.atgt[0] + dx*0.008, -1.4, 1.4); head.atgt[1] = clamp(head.atgt[1] + dy*0.006, -0.6, 0.6); }
-  else if (mode === 'two' && ptrs.size > 1) { moveHead(dx/2, dy/2); const d = pdist(); cam.dist = clamp(cam.dist*pinch/d, 2.2, 13); pinch = d; }
+  else if (mode === 'two' && ptrs.size > 1) { moveHead(dx/2, dy/2); const d = pdist(); cam.dist = clamp(cam.dist*pinch/d, 2.2, 24); pinch = d; cam.user = true; }
 });
 const up = e => { ptrs.delete(e.pointerId); if (mode === 'hair') { grab = null; grabMap = null; cv.style.cursor = ''; hideRing(); } if (!ptrs.size) mode = null; else if (ptrs.size === 1) mode = 'orbit'; };
 cv.addEventListener('pointerleave', () => { if (mode !== 'hair') hideRing(); });
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist*Math.exp(e.deltaY*0.001), 2.2, 13); }, {passive: false});
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist*Math.exp(e.deltaY*0.001), 2.2, 24); cam.user = true; }, {passive: false});
 
 const ring = document.getElementById('ring');
 function showRing(x, y, R, active) { ring.style.display = 'block'; ring.style.left = x+'px'; ring.style.top = y+'px';
@@ -929,13 +944,13 @@ for (const id of ['length','wave','curl','frizz','clump','density','stiff','damp
 }
 document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
   const a = b.dataset.a;
-  if (a === 'reset') { head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
+  if (a === 'reset') { Object.assign(cam, {th: 0.35, ph: 0.16, user: false}); cam.dist = fitDistance(); head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
   head.anims.push({a, t: 0, dir: head.whip = -head.whip || 1});
 }));
 const idleB = document.getElementById('idle');
 idleB.addEventListener('click', () => { P.idle = !P.idle; idleB.setAttribute('aria-pressed', P.idle); });
-document.getElementById('hide').onclick = () => document.body.classList.add('min');
-document.getElementById('show').onclick = () => document.body.classList.remove('min');
+document.getElementById('hide').onclick = () => { document.body.classList.add('min'); if (!cam.user) cam.dist = fitDistance(); };
+document.getElementById('show').onclick = () => { document.body.classList.remove('min'); if (!cam.user) cam.dist = fitDistance(); };
 
 // ---------------------------------------------------------------- head animation
 function animateHead(dt, t) {
@@ -980,9 +995,10 @@ function render() {
   const {e} = camBasis();
   const tg = [cam.tgt[0]+head.pos[0]*0.5, cam.tgt[1]+head.pos[1]*0.5, cam.tgt[2]+head.pos[2]*0.5];
   const eye = [tg[0]+e[0]*cam.dist, tg[1]+e[1]*cam.dist, tg[2]+e[2]*cam.dist];
-  const VP = mul4(persp(0.62, W/Hh, 0.1, 100), lookAt(eye, tg, [0,1,0]));
+  const fr = framing(), PR = persp(0.62, W/Hh, 0.1, 100); PR[8] = fr.sx; PR[9] = -fr.sy;   // lens shift away from the controls
+  const VP = mul4(PR, lookAt(eye, tg, [0,1,0]));
   { const f = [tg[0]-eye[0], tg[1]-eye[1], tg[2]-eye[2]], fl = Math.hypot(...f); f.forEach((v,i) => f[i] = v/fl);
-    const b = camBasis(); view = {VP, eye, f, r: b.r, u: b.u}; }
+    const b = camBasis(); view = {VP, eye, f, r: b.r, u: b.u, sx: fr.sx, sy: fr.sy}; }
   const la = P.lightA, key = [Math.sin(la)*0.75, 0.62, Math.cos(la)*0.75]; const kl = Math.hypot(...key); key.forEach((v,i) => key[i] = v/kl);
   const rim = [-Math.sin(la)*0.6, 0.35, -Math.cos(la)*0.7]; const rl = Math.hypot(...rim); rim.forEach((v,i) => rim[i] = v/rl);
   const hair = COLORS[P.color][1];
