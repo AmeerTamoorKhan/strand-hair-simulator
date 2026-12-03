@@ -162,10 +162,10 @@ function sdCone(x,y,z,ax,ay,az,bx,by,bz,ra,rb){const px=x-ax,py=y-ay,pz=z-az,dx=
 function headSDF(x0,y,z){
   const ox=x0, x=x0*(1+0.11*sstep(-0.05,-0.75,y)*sstep(-0.2,0.4,z)), X=Math.abs(x);   // taper the lower face (oval, not square)
   let d=sdE(x,y,z, 0,0.12,-0.06, 0.66,0.80,0.86);                         // cranium
-  d=smin(d,sdE(x,y,z, 0,-0.34,0.18, 0.45,0.56,0.6),0.22);                 // face mass
-  d=smin(d,sdE(X,y,z, 0.22,-0.58,0.03, 0.15,0.21,0.37),0.2);              // jaw
-  d=smin(d,sdE(X,y,z, 0.3,-0.66,0.12, 0.1,0.1,0.2),0.16);                 // jaw angle
-  d=smin(d,sdE(x,y,z, 0,-0.80,0.555, 0.165,0.14,0.16),0.15);              // chin
+  d=smin(d,sdE(x,y,z, 0,-0.32,0.17, 0.44,0.5,0.58),0.2);                  // face mass
+  d=smin(d,sdCone(X,y,z, 0.4,-0.6,-0.04, 0.12,-0.84,0.47, 0.085,0.07),0.1); // mandible: clean line from jaw angle to chin
+  d=smin(d,sdE(x,y,z, 0,-0.6,0.36, 0.32,0.27,0.4),0.12);                  // lower face: fills mouth-to-jaw smoothly
+  d=smin(d,sdE(x,y,z, 0,-0.82,0.56, 0.15,0.1,0.13),0.08);                 // chin: broad and softly squared, not pointed
   d=smin(d,sdE(X,y,z, 0.36,-0.06,0.47, 0.17,0.11,0.2),0.15);              // cheekbones
   d=smin(d,sdE(x,y,z, 0,-0.42,0.55, 0.25,0.2,0.21),0.16);                 // maxilla
   d=smin(d,sdE(x,y,z, 0,0.225,0.6, 0.44,0.1,0.19),0.12);                  // brow ridge
@@ -193,7 +193,7 @@ function headSDF(x0,y,z){
   }
   const OX=Math.abs(ox); d=smin(d,sdE(OX,y,z, 0.645,-0.08,-0.08, 0.065,0.24,0.15),0.07);          // ears
   d=smax(d,-sdE(OX,y,z, 0.71,-0.07,-0.06, 0.045,0.15,0.085),0.03);        // concha
-  d=smin(d,sdCone(x,y,z, 0,-0.45,-0.13, 0,-1.25,-0.12, 0.38,0.38),0.22);   // neck root
+  d=smin(d,sdCone(x,y,z, 0,-0.45,-0.16, 0,-1.25,-0.14, 0.37,0.37),0.09);   // neck root (tight join = crisp jawline)
   return d;
 }
 // baked grids: xyz = outward normal, w = distance
@@ -1151,7 +1151,7 @@ requestAnimationFrame(() => setTimeout(() => {
     HG = makeGrid(headSDF, [-1.0,-1.25,-1.1], 0.032, [63,76,75]);
     BG = makeGrid(bodyColSDF, [-2.0,-4.9,-0.9], 0.05, [81,94,37]);
     sdfTex = upload3D(HG); bodyTex = upload3D(BG);
-    headM = traceMesh(HG, headSDF, [0,-0.08,0.04], 380, 280, 1.7, true);
+    headM = traceMesh(HG, headSDF, [0,-0.26,0.1], 380, 280, 1.8, true);
     bodyM = [traceMesh(BG, bodySDF, [0,-1.6,-0.05], 240, 160, 1.9)];
     eyeM = EYES.map(c => sphereMesh(c, EYE_R)); fuzzM = buildFuzz();
     updateHeadXf(); buildGuides(); allocGuideTex(); buildChildren();
