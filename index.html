@@ -160,12 +160,12 @@ const smax=(a,b,k)=>-smin(-a,-b,k);
 function sdCone(x,y,z,ax,ay,az,bx,by,bz,ra,rb){const px=x-ax,py=y-ay,pz=z-az,dx=bx-ax,dy=by-ay,dz=bz-az;
   const t=clamp((px*dx+py*dy+pz*dz)/(dx*dx+dy*dy+dz*dz),0,1);return Math.hypot(px-dx*t,py-dy*t,pz-dz*t)-(ra+(rb-ra)*t);}
 function headSDF(x0,y,z){
-  const ox=x0, x=x0*(1+0.11*sstep(-0.05,-0.75,y)*sstep(-0.2,0.4,z)), X=Math.abs(x);   // taper the lower face (oval, not square)
+  const ox=x0, x=x0*(1+0.14*sstep(-0.15,-0.7,y)*sstep(-0.35,0.35,z)), X=Math.abs(x);   // taper the lower face (oval, not square)
   let d=sdE(x,y,z, 0,0.12,-0.06, 0.66,0.80,0.86);                         // cranium
-  d=smin(d,sdE(x,y,z, 0,-0.32,0.17, 0.44,0.5,0.58),0.2);                  // face mass
-  d=smin(d,sdCone(X,y,z, 0.4,-0.6,-0.04, 0.12,-0.84,0.47, 0.085,0.07),0.1); // mandible: clean line from jaw angle to chin
-  d=smin(d,sdE(x,y,z, 0,-0.6,0.36, 0.32,0.27,0.4),0.12);                  // lower face: fills mouth-to-jaw smoothly
-  d=smin(d,sdE(x,y,z, 0,-0.82,0.56, 0.15,0.1,0.13),0.08);                 // chin: broad and softly squared, not pointed
+  d=smin(d,sdE(x,y,z, 0,-0.3,0.17, 0.44,0.47,0.58),0.2);                  // face mass
+  d=smin(d,sdCone(X,y,z, 0.33,-0.5,-0.08, 0.1,-0.77,0.45, 0.07,0.065),0.16); // mandible: smooth taper from jaw angle to chin, no corner
+  d=smin(d,sdE(x,y,z, 0,-0.56,0.36, 0.31,0.25,0.4),0.14);                  // lower face: fills mouth-to-jaw smoothly
+  d=smin(d,sdE(x,y,z, 0,-0.76,0.55, 0.18,0.095,0.13),0.1);                // chin: broad, soft, shortened
   d=smin(d,sdE(X,y,z, 0.36,-0.06,0.47, 0.17,0.11,0.2),0.15);              // cheekbones
   d=smin(d,sdE(x,y,z, 0,-0.42,0.55, 0.25,0.2,0.21),0.16);                 // maxilla
   d=smin(d,sdE(x,y,z, 0,0.225,0.6, 0.44,0.1,0.19),0.12);                  // brow ridge
@@ -189,7 +189,7 @@ function headSDF(x0,y,z){
     const ym=y+0.522-0.01*(X/0.14)**2;
     d=smax(d,-sdE(x,ym,z, 0,0,0.83, 0.15,0.007,0.07),0.012);
     d=smax(d,-sdE(X,y,z, 0.15,-0.522,0.705, 0.016,0.014,0.03),0.016);      // mouth corners
-    d=smax(d,-sdE(x,y,z, 0,-0.66,0.765, 0.11,0.028,0.04),0.04);           // mentolabial fold
+    d=smax(d,-sdE(x,y,z, 0,-0.645,0.76, 0.11,0.026,0.04),0.04);           // mentolabial fold
   }
   const OX=Math.abs(ox); d=smin(d,sdE(OX,y,z, 0.645,-0.08,-0.08, 0.065,0.24,0.15),0.07);          // ears
   d=smax(d,-sdE(OX,y,z, 0.71,-0.07,-0.06, 0.045,0.15,0.085),0.03);        // concha
@@ -635,7 +635,7 @@ uniform vec3 uKey, uKeyL, uRim, uCam, uCamL, uEyeC, uIris;
 float hs(float x){ return fract(sin(x*91.17)*43758.5453); }
 void main(){
   vec3 d=normalize(vL-uEyeC), g=normalize(uCamL-uEyeC), f=vec3(0,0,1);
-  float cg=dot(g,f); if(cg<0.9){ vec3 s=normalize(g-f*cg); g=f*0.9+s*0.43589; }   // gaze follows camera, limited
+  float cg=dot(g,f); if(cg<0.85){ vec3 s=normalize(g-f*cg); g=f*0.85+s*0.52678; } // gaze follows the cursor (camera when idle), limited
   vec3 e1=normalize(cross(vec3(0,1,0),g)), e2=cross(g,e1);
   float a=acos(clamp(dot(d,g),-1.0,1.0)), ph=atan(dot(d,e2),dot(d,e1));
   const float IR=0.56, PR=0.2;
@@ -985,7 +985,9 @@ function moveHead(dx, dy) {
   const {r, u} = camBasis(), k = cam.dist*0.0016;
   for (let i = 0; i < 3; i++) head.tgt[i] = clamp(head.tgt[i] + r[i]*dx*k - u[i]*dy*k, -2.5, 2.5);
 }
+const gaze = {m: null, p: null};   // eyes follow the cursor
 cv.addEventListener('pointermove', e => {
+  gaze.m = [e.clientX, e.clientY];
   if (!ptrs.has(e.pointerId)) {   // hover: show that hair can be grabbed
     if (e.pointerType === 'mouse') { const pk = pickHair(e.clientX, e.clientY); cv.style.cursor = pk ? 'grab' : ''; pk ? showRing(e.clientX, e.clientY, pk.R, false) : hideRing(); }
     return;
@@ -1004,7 +1006,7 @@ cv.addEventListener('pointermove', e => {
   else if (mode === 'two' && ptrs.size > 1) { moveHead(dx/2, dy/2); const d = pdist(); cam.dist = clamp(cam.dist*pinch/d, 2.2, 24); pinch = d; cam.user = true; }
 });
 const up = e => { ptrs.delete(e.pointerId); if (mode === 'hair') { grab = null; grabMap = null; cv.style.cursor = ''; hideRing(); } if (!ptrs.size) mode = null; else if (ptrs.size === 1) mode = 'orbit'; };
-cv.addEventListener('pointerleave', () => { if (mode !== 'hair') hideRing(); });
+cv.addEventListener('pointerleave', () => { gaze.m = null; if (mode !== 'hair') hideRing(); });
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist*Math.exp(e.deltaY*0.001), 2.2, 24); cam.user = true; }, {passive: false});
 
@@ -1097,7 +1099,13 @@ function render() {
 
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   const R = head.R, T = head.T, toL = v => [R[0]*v[0]+R[3]*v[1]+R[6]*v[2], R[1]*v[0]+R[4]*v[1]+R[7]*v[2], R[2]*v[0]+R[5]*v[1]+R[8]*v[2]];
-  const keyL = toL(key), camL = toL([eye[0]-T[0], eye[1]-T[1], eye[2]-T[2]]);
+  const keyL = toL(key);
+  { // gaze target: the cursor ray, taken most of the way from the face to the camera (little convergence); the camera itself when the cursor is away
+    const fc = [0,1,2].map(i => T[i] + R[i*3]*0 + R[i*3+1]*EY + R[i*3+2]*EZ);
+    const tgt = gaze.m ? rayPlane(gaze.m[0], gaze.m[1], fc.map((v,i) => v + (eye[i]-v)*0.8)) : eye;
+    if (!gaze.p) gaze.p = tgt.slice(); else for (let i = 0; i < 3; i++) gaze.p[i] += (tgt[i]-gaze.p[i])*0.3;
+  }
+  const camL = toL([gaze.p[0]-T[0], gaze.p[1]-T[1], gaze.p[2]-T[2]]);
   const setCommon = u => {
     gl.uniform1i(u.uDens, 1); gl.uniform3fv(u.uGridMin, gmin); gl.uniform3fv(u.uGridN, GN); gl.uniform1f(u.uInvH, 1/GH);
     gl.uniform1i(u.uSdf, 2); gl.uniform3fv(u.uSdfMin, HG.min); gl.uniform3fv(u.uSdfN, HG.n); gl.uniform1f(u.uSdfInvH, 1/HG.h);
