@@ -16,7 +16,9 @@ A real-time, strand-based human hair simulator that runs in the browser. It's a 
 - Up to 80k drawn strands, each following its 3 nearest simulated strands on the same side of the part, drawn with instanced line strips.
 - Clumped locks, S-waves, curls, frizz and flyaways.
 - Hair shading based on Marschner's model (white shine, coloured shine, light through the hair), self-shadowing from the hair's density, and shadows from the head.
-- The face shape, the skin shading and the eyes (which follow the camera) are all generated in code.
+- The face is sculpted in code from signed distance fields, with almond-shaped eyelids, lips with a cupid's bow, the groove above the lip, and an oval jaw.
+- Skin shading tints shadows red the way light scattering under skin does, adds lip gloss, and lets the face cast soft shadows on itself.
+- Eyelashes (curled upper, fine lower) and eyebrows are real strands; the eyes have a detailed iris and wet highlights and follow the camera.
 
 ## Interaction
 - **Drag the hair** to grab a lock and pull it; it falls back naturally when released.
