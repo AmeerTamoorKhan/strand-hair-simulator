@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Strand Hair Simulator</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#121214">
 <style>
 /*
 VOICE: a quiet studio instrument; the hair is the subject, the UI recedes.
@@ -42,6 +45,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-of
 .tog[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 .help{color:var(--dim);font-size:12.5px;margin:14px 0 0}
 .help b{color:var(--ink);font-weight:500}
+.btns.top{margin-top:12px}
 #ring{position:fixed;display:none;pointer-events:none;border:1.5px solid rgba(255,255,255,.35);border-radius:50%;transform:translate(-50%,-50%);width:80px;height:80px;transition:border-color .15s}
 #ring.on{border-color:var(--acc);background:rgba(231,168,90,.06)}
 #stats{position:fixed;left:14px;bottom:12px;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
@@ -61,6 +65,9 @@ body.min #ui{display:none}body.min #show{display:block}
 <aside id="ui">
 <header><h1>Strand</h1><p>Real-time strand hair physics</p><button id="hide">Hide</button></header>
 <div id="body">
+<div class="btns top">
+<button class="tog" id="grabT" aria-pressed="false">Grab hair</button><button class="tog" id="eyesT" aria-pressed="true">Eyes follow</button>
+</div>
 <h2>Hair</h2>
 <div class="sw" id="sw"></div>
 <div class="row"><label for="length">Length</label><input type="range" id="length" min="1.2" max="4.6" step="0.1" value="3.9"><output></output></div>
@@ -87,7 +94,7 @@ body.min #ui{display:none}body.min #show{display:block}
 </div>
 <h2>Light</h2>
 <div class="row"><label for="lightA">Key angle</label><input type="range" id="lightA" min="-3.14" max="3.14" step="0.01" value="0.75"><output></output></div>
-<p class="help"><b>Drag the hair</b> to grab and move it · <b>Drag elsewhere</b> orbit · <b>Right / Shift-drag</b> move head · eyes follow the camera · <b>Ctrl-drag</b> turn head · <b>Scroll</b> zoom · touch: two fingers move head</p>
+<p class="help"><b>Grab hair</b> on: drag the hair to move it · <b>Drag</b> orbit · <b>Right / Shift-drag</b> move head · <b>Eyes follow</b> on: eyes track the cursor · <b>Ctrl-drag</b> turn head · <b>Scroll</b> zoom · touch: two fingers move head</p>
 </div>
 </aside>
 <script>
@@ -119,7 +126,7 @@ const COLORS = [
   ['Sand',[0.12,0.078,0.046],'#8c6a4c'],['Dark blonde',[0.28,0.18,0.085],'#9c7a4c'],['Golden',[0.52,0.36,0.16],'#c9a160'],
   ['Platinum',[0.72,0.65,0.52],'#e2d6bf'],['Silver',[0.46,0.46,0.48],'#b8b8bc'],
 ];
-const P = {skin:1, eye:3, length:3.9, wave:0.65, curl:0, frizz:0.1, clump:0.55, density:40000, stiff:0.25, damp:0.35, fric:0.2, vol:0.3, grav:1, wind:0, lightA:0.75, color:4, idle:false};
+const P = {grab:false, eyes:true, skin:1, eye:3, length:3.9, wave:0.65, curl:0, frizz:0.1, clump:0.55, density:40000, stiff:0.25, damp:0.35, fric:0.2, vol:0.3, grav:1, wind:0, lightA:0.75, color:4, idle:false};
 const mob = matchMedia('(max-width:600px), (pointer:coarse)').matches;
 if (mob) { P.density = 16000; document.getElementById('density').value = 16000; }
 
@@ -964,7 +971,7 @@ cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   mode = ptrs.size > 1 ? 'two' : (e.button === 2 || e.shiftKey) ? 'move' : (e.ctrlKey || e.metaKey || e.altKey) ? 'turn' : 'orbit';
   if (mode === 'two') { pinch = pdist(); grab = null; updateGrabTargets(); }
-  if (mode === 'orbit') {
+  if (mode === 'orbit' && P.grab) {
     const pk = pickHair(e.clientX, e.clientY);
     if (pk) {
       const sel = pk.sel.map(s => { const j = (s.g*NP+s.i)*3; return {...s, o: [pos[j], pos[j+1], pos[j+2]]}; });
@@ -989,7 +996,7 @@ const gaze = {m: null, p: null};   // eyes follow the cursor
 cv.addEventListener('pointermove', e => {
   gaze.m = [e.clientX, e.clientY];
   if (!ptrs.has(e.pointerId)) {   // hover: show that hair can be grabbed
-    if (e.pointerType === 'mouse') { const pk = pickHair(e.clientX, e.clientY); cv.style.cursor = pk ? 'grab' : ''; pk ? showRing(e.clientX, e.clientY, pk.R, false) : hideRing(); }
+    if (e.pointerType === 'mouse' && P.grab) { const pk = pickHair(e.clientX, e.clientY); cv.style.cursor = pk ? 'grab' : ''; pk ? showRing(e.clientX, e.clientY, pk.R, false) : hideRing(); }
     return;
   }
   const p = ptrs.get(e.pointerId), dx = e.clientX-p[0], dy = e.clientY-p[1];
@@ -1038,6 +1045,10 @@ document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', (
   if (a === 'reset') { Object.assign(cam, {th: 0, ph: 0.16, user: false}); cam.dist = fitDistance(); head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
   head.anims.push({a, t: 0, dir: head.whip = -head.whip || 1});
 }));
+for (const [id, key] of [['grabT', 'grab'], ['eyesT', 'eyes']]) {
+  const b = document.getElementById(id);
+  b.addEventListener('click', () => { P[key] = !P[key]; b.setAttribute('aria-pressed', P[key]); if (key === 'grab' && !P.grab) { cv.style.cursor = ''; hideRing(); } });
+}
 const idleB = document.getElementById('idle');
 idleB.addEventListener('click', () => { P.idle = !P.idle; idleB.setAttribute('aria-pressed', P.idle); });
 document.getElementById('hide').onclick = () => { document.body.classList.add('min'); if (!cam.user) cam.dist = fitDistance(); };
@@ -1110,7 +1121,8 @@ function render() {
   const keyL = toL(key);
   { // gaze target: the cursor ray, taken most of the way from the face to the camera (little convergence); the camera itself when the cursor is away
     const fc = [0,1,2].map(i => T[i] + R[i*3]*0 + R[i*3+1]*EY + R[i*3+2]*EZ);
-    const tgt = gaze.m ? rayPlane(gaze.m[0], gaze.m[1], fc.map((v,i) => v + (eye[i]-v)*0.8)) : eye;
+    const tgt = !P.eyes ? [0,1,2].map(i => T[i] + R[i*3+1]*EY + R[i*3+2]*(EZ+20))   // eyes off: look straight ahead
+      : gaze.m ? rayPlane(gaze.m[0], gaze.m[1], fc.map((v,i) => v + (eye[i]-v)*0.8)) : eye;
     if (!gaze.p) gaze.p = tgt.slice(); else for (let i = 0; i < 3; i++) gaze.p[i] += (tgt[i]-gaze.p[i])*0.3;
   }
   const camL = toL([gaze.p[0]-T[0], gaze.p[1]-T[1], gaze.p[2]-T[2]]);
