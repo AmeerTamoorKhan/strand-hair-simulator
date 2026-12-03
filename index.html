@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strand Hair Simulator</title>
+<style>
+/*
+VOICE: a quiet studio instrument; the hair is the subject, the UI recedes.
+IDEA: a photographer's lighting stage with a mannequin head on a stand.
+PICTURE: full-bleed WebGL viewport, dark seamless backdrop, warm key + cool rim light.
+COLOUR and TYPE: charcoal studio grey, ink white, one warm amber accent from the key light; Inter.
+LAYOUT: viewport fills the screen, a narrow glass control column on the right; stacks to a bottom sheet under 600px.
+*/
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+:root{color-scheme:dark;--ink:#ece9e4;--dim:#9a958d;--acc:#e7a85a;--panel:rgba(18,18,20,.78);--line:rgba(255,255,255,.08)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#121214;color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#ui{position:fixed;top:12px;right:12px;bottom:12px;width:286px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+#ui header{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+#ui h1{font-size:17px;margin:0;font-weight:600;letter-spacing:-.01em}
+#ui header p{margin:2px 0 0;color:var(--dim);font-size:12.5px}
+#body{overflow-y:auto;padding:4px 16px 16px;flex:1}
+h2{font-size:13px;font-weight:600;margin:16px 0 8px;color:var(--ink)}
+.row{display:grid;grid-template-columns:88px minmax(0,1fr) 40px;align-items:center;gap:8px;margin:4px 0}
+.row label{color:var(--dim);font-size:13px}
+.row output{font-variant-numeric:tabular-nums;text-align:right;font-size:12.5px;color:var(--dim)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:#3a3936;border-radius:2px}
+input[type=range]::-moz-range-track{height:3px;background:#3a3936;border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--ink);margin-top:-6px;border:0}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--ink);border:0}
+input:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sw{display:flex;flex-wrap:wrap;gap:7px}
+.sw button{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.sw button[aria-pressed=true]{border-color:var(--acc)}
+.sw-row{grid-template-columns:88px minmax(0,1fr)}.sw-row .sw{gap:6px}.sw-row .sw button{width:24px;height:24px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.btns button,.tog{background:#26262a;color:var(--ink);border:1px solid var(--line);border-radius:8px;height:36px;font:inherit;font-size:13px;cursor:pointer}
+.btns button:hover,.tog:hover{background:#303035}
+.tog[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.help{color:var(--dim);font-size:12.5px;margin:14px 0 0}
+.help b{color:var(--ink);font-weight:500}
+#ring{position:fixed;display:none;pointer-events:none;border:1.5px solid rgba(255,255,255,.35);border-radius:50%;transform:translate(-50%,-50%);width:80px;height:80px;transition:border-color .15s}
+#ring.on{border-color:var(--acc);background:rgba(231,168,90,.06)}
+#stats{position:fixed;left:14px;bottom:12px;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+#msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--dim);font-size:14px;pointer-events:none}
+#hide{position:absolute;top:12px;right:12px;background:none;border:0;color:var(--dim);font-size:13px;cursor:pointer;height:28px}
+#show{position:fixed;top:12px;right:12px;display:none;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;height:38px;padding:0 14px;font:inherit;cursor:pointer}
+body.min #ui{display:none}body.min #show{display:block}
+@media(max-width:600px){#ui{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:46vh}#stats{bottom:auto;top:12px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg">Sculpting head and combing hair…</div>
+<div id="stats"></div>
+<div id="ring"></div>
+<button id="show">Controls</button>
+<aside id="ui">
+<header><h1>Strand</h1><p>Real-time strand hair physics</p><button id="hide">Hide</button></header>
+<div id="body">
+<h2>Hair</h2>
+<div class="sw" id="sw"></div>
+<div class="row"><label for="length">Length</label><input type="range" id="length" min="1.2" max="4.6" step="0.1" value="3.9"><output></output></div>
+<div class="row"><label for="wave">Waves</label><input type="range" id="wave" min="0" max="1" step="0.01" value="0.65"><output></output></div>
+<div class="row"><label for="curl">Curl</label><input type="range" id="curl" min="0" max="1" step="0.01" value="0"><output></output></div>
+<div class="row"><label for="frizz">Frizz</label><input type="range" id="frizz" min="0" max="1" step="0.01" value="0.1"><output></output></div>
+<div class="row"><label for="clump">Clumping</label><input type="range" id="clump" min="0" max="1" step="0.01" value="0.55"><output></output></div>
+<div class="row"><label for="density">Strands</label><input type="range" id="density" min="4000" max="80000" step="2000" value="40000"><output></output></div>
+<h2>Face</h2>
+<div class="row sw-row"><label>Skin</label><div class="sw" id="skinSw"></div></div>
+<div class="row sw-row"><label>Eyes</label><div class="sw" id="eyeSw"></div></div>
+<h2>Physics</h2>
+<div class="row"><label for="stiff">Stiffness</label><input type="range" id="stiff" min="0" max="1" step="0.01" value="0.25"><output></output></div>
+<div class="row"><label for="damp">Damping</label><input type="range" id="damp" min="0" max="1" step="0.01" value="0.35"><output></output></div>
+<div class="row"><label for="fric">Hair friction</label><input type="range" id="fric" min="0" max="1" step="0.01" value="0.2"><output></output></div>
+<div class="row"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="1" step="0.01" value="0.3"><output></output></div>
+<div class="row"><label for="grav">Gravity</label><input type="range" id="grav" min="0" max="2" step="0.01" value="1"><output></output></div>
+<div class="row"><label for="wind">Wind</label><input type="range" id="wind" min="0" max="1" step="0.01" value="0"><output></output></div>
+<h2>Motion</h2>
+<div class="btns">
+<button data-a="shake">Shake</button><button data-a="nod">Nod</button>
+<button data-a="whip">Hair flip</button><button data-a="jump">Jump</button>
+<button class="tog" id="idle" aria-pressed="false">Idle sway</button><button data-a="reset">Reset</button>
+</div>
+<h2>Light</h2>
+<div class="row"><label for="lightA">Key angle</label><input type="range" id="lightA" min="-3.14" max="3.14" step="0.01" value="0.75"><output></output></div>
+<p class="help"><b>Drag the hair</b> to grab and move it · <b>Drag elsewhere</b> orbit · <b>Right / Shift-drag</b> move head · eyes follow the camera · <b>Ctrl-drag</b> turn head · <b>Scroll</b> zoom · touch: two fingers move head</p>
+</div>
+</aside>
+<script>
+{
+// ---------------------------------------------------------------- setup
+const cv = document.getElementById('c');
+const gl = cv.getContext('webgl2', {antialias: true, alpha: false});
+const msg = document.getElementById('msg');
+if (!gl) { msg.textContent = 'WebGL2 is required.'; throw new Error('no webgl2'); }
+
+const S = 24, NP = S + 1, RS = 44;         // sim segments, particles, render segments
+const HR = [0.66, 0.95, 0.84];             // head ellipsoid radii (1 unit ≈ 12 cm)
+const PIV = [0, -0.75, -0.1];              // neck pivot (head local)
+const GRAV = 80;                            // 9.8 m/s² in scene units
+
+const EYES = [[-0.255,0.012,0.655],[0.255,0.012,0.655]], EYE_R = 0.105;
+const SKINS = [['Fair',[0.56,0.38,0.30],'#f1d3c2'],['Light',[0.46,0.29,0.20],'#e2b89c'],['Medium',[0.33,0.19,0.115],'#c28f6c'],
+  ['Tan',[0.22,0.12,0.068],'#9a6a48'],['Deep',[0.09,0.05,0.032],'#5c3b28']];
+const IRIS = [['Brown',[0.10,0.045,0.018],'#4a2a14'],['Hazel',[0.20,0.12,0.035],'#7a5a2a'],['Green',[0.07,0.15,0.06],'#4f7a45'],
+  ['Blue',[0.09,0.17,0.32],'#4f78a8'],['Grey',[0.17,0.19,0.21],'#8a929a']];
+const COLORS = [
+  ['Black',[0.010,0.008,0.007],'#151110'],['Dark brown',[0.040,0.022,0.013],'#3b2418'],
+  ['Chestnut',[0.11,0.050,0.022],'#6b3a1f'],['Auburn',[0.21,0.060,0.025],'#8e3a1c'],
+  ['Sand',[0.12,0.078,0.046],'#8c6a4c'],['Dark blonde',[0.28,0.18,0.085],'#9c7a4c'],['Golden',[0.52,0.36,0.16],'#c9a160'],
+  ['Platinum',[0.72,0.65,0.52],'#e2d6bf'],['Silver',[0.46,0.46,0.48],'#b8b8bc'],
+];
+const P = {skin:1, eye:3, length:3.9, wave:0.65, curl:0, frizz:0.1, clump:0.55, density:40000, stiff:0.25, damp:0.35, fric:0.2, vol:0.3, grav:1, wind:0, lightA:0.75, color:4, idle:false};
+const mob = matchMedia('(max-width:600px), (pointer:coarse)').matches;
+if (mob) { P.density = 16000; document.getElementById('density').value = 16000; }
+
+// ---------------------------------------------------------------- math
+const clamp = (x,a,b) => Math.min(b, Math.max(a, x));
+let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function mat3(yaw, pitch, roll) {
+  const cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch), cr=Math.cos(roll), sr=Math.sin(roll);
+  const Ry=[cy,0,sy, 0,1,0, -sy,0,cy], Rx=[1,0,0, 0,cp,-sp, 0,sp,cp], Rz=[cr,-sr,0, sr,cr,0, 0,0,1];
+  return mul3(mul3(Ry,Rx),Rz);
+}
+function mul3(a,b){const r=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++)r[i*3+j]=a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j];return r;}
+const colMajor = R => [R[0],R[3],R[6],R[1],R[4],R[7],R[2],R[5],R[8]];
+function persp(f,a,n,fa){const t=1/Math.tan(f/2);return [t/a,0,0,0, 0,t,0,0, 0,0,(fa+n)/(n-fa),-1, 0,0,2*fa*n/(n-fa),0];}
+function lookAt(e,c,u){let z=[e[0]-c[0],e[1]-c[1],e[2]-c[2]];let l=Math.hypot(...z);z=z.map(v=>v/l);
+  let x=[u[1]*z[2]-u[2]*z[1],u[2]*z[0]-u[0]*z[2],u[0]*z[1]-u[1]*z[0]];l=Math.hypot(...x);x=x.map(v=>v/l);
+  const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+  return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -(x[0]*e[0]+x[1]*e[1]+x[2]*e[2]),-(y[0]*e[0]+y[1]*e[1]+y[2]*e[2]),-(z[0]*e[0]+z[1]*e[1]+z[2]*e[2]),1];}
+function mul4(a,b){const r=new Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];r[i*4+j]=s;}return r;}
+
+// ---------------------------------------------------------------- head pose
+const head = {
+  pos:[0,0,0], vel:[0,0,0], tgt:[0,0,0],
+  ang:[0,0,0], avel:[0,0,0], atgt:[0,0,0],
+  R:mat3(0,0,0), T:[0,0,0], anims:[], whip:0
+};
+function updateHeadXf() {
+  const R = head.R = mat3(head.ang[0], head.ang[1], head.ang[2]);
+  head.T = [0,1,2].map(i => head.pos[i] + PIV[i] - (R[i*3]*PIV[0] + R[i*3+1]*PIV[1] + R[i*3+2]*PIV[2]));
+}
+
+// ---------------------------------------------------------------- sculpted head (signed distance field)
+function sdE(x,y,z,cx,cy,cz,rx,ry,rz){const px=(x-cx)/rx,py=(y-cy)/ry,pz=(z-cz)/rz,k0=Math.sqrt(px*px+py*py+pz*pz),
+  k1=Math.sqrt((px*px)/(rx*rx)+(py*py)/(ry*ry)+(pz*pz)/(rz*rz));return k1>1e-9?k0*(k0-1)/k1:-Math.min(rx,ry,rz);}
+function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*0.25;}
+const smax=(a,b,k)=>-smin(-a,-b,k);
+function sdCone(x,y,z,ax,ay,az,bx,by,bz,ra,rb){const px=x-ax,py=y-ay,pz=z-az,dx=bx-ax,dy=by-ay,dz=bz-az;
+  const t=clamp((px*dx+py*dy+pz*dz)/(dx*dx+dy*dy+dz*dz),0,1);return Math.hypot(px-dx*t,py-dy*t,pz-dz*t)-(ra+(rb-ra)*t);}
+function headSDF(x,y,z){
+  const X=Math.abs(x);
+  let d=sdE(x,y,z, 0,0.12,-0.06, 0.68,0.80,0.86);                         // cranium
+  d=smin(d,sdE(x,y,z, 0,-0.36,0.16, 0.50,0.56,0.62),0.25);                // face mass
+  d=smin(d,sdE(X,y,z, 0.23,-0.56,0.0, 0.15,0.22,0.36),0.22);              // jaw
+  d=smin(d,sdE(x,y,z, 0,-0.80,0.58, 0.19,0.15,0.17),0.16);                // chin
+  d=smin(d,sdCone(x,y,z, 0,-0.45,-0.13, 0,-1.25,-0.12, 0.40,0.40),0.22);   // neck root
+  d=smin(d,sdE(X,y,z, 0.37,-0.10,0.47, 0.19,0.14,0.2),0.14);              // cheekbones
+  d=smin(d,sdE(x,y,z, 0,-0.44,0.55, 0.29,0.24,0.23),0.16);                // muzzle
+  d=smin(d,sdE(x,y,z, 0,0.215,0.60, 0.46,0.11,0.19),0.12);                // brow ridge
+  d=smax(d,-sdE(X,y,z, 0.255,0.02,0.715, 0.15,0.095,0.1),0.09);          // eye sockets
+  { // eyelids: shells around the eyeball, cut along almond-shaped curves
+    const dx=X-0.255, ey=y-0.012, sh=Math.hypot(dx,ey,z-0.655)-(EYE_R+0.012);
+    const up=0.028-2.1*dx*dx+0.07*dx, lo=-0.032+2.3*dx*dx+0.05*dx;
+    d=smin(d,Math.max(sh,up-ey),0.028); d=smin(d,Math.max(sh,ey-lo),0.028);
+  }
+  d=smin(d,sdCone(x,y,z, 0,0.09,0.735, 0,-0.245,0.915, 0.048,0.072),0.08); // nose bridge
+  d=smin(d,sdE(x,y,z, 0,-0.255,0.895, 0.066,0.062,0.064),0.045);          // tip
+  d=smin(d,sdE(X,y,z, 0.078,-0.288,0.83, 0.058,0.05,0.06),0.045);         // alae
+  d=smax(d,-sdE(X,y,z, 0.042,-0.318,0.858, 0.026,0.014,0.032),0.012);     // nostrils
+  d=smin(d,sdE(x,y,z, 0,-0.47,0.772, 0.17,0.046,0.066),0.05);             // upper lip
+  d=smin(d,sdE(x,y,z, 0,-0.567,0.762, 0.15,0.05,0.066),0.05);             // lower lip
+  d=smax(d,-sdE(x,y,z, 0,-0.52,0.84, 0.17,0.011,0.07),0.02);              // mouth line
+  d=smin(d,sdE(X,y,z, 0.655,-0.08,-0.08, 0.07,0.25,0.155),0.07);          // ears
+  d=smax(d,-sdE(X,y,z, 0.725,-0.07,-0.06, 0.05,0.155,0.088),0.03);        // concha
+  return d;
+}
+// baked grids: xyz = outward normal, w = distance
+function bodySDF(x,y,z){ // neck, trapezius and collarbones only; cut just below the clavicles
+  const X=Math.abs(x);
+  let d=sdCone(x,y,z, 0,-0.5,-0.12, 0,-1.6,-0.08, 0.40,0.44);                 // neck
+  d=smin(d,sdCone(X,y,z, 0.25,-1.45,-0.14, 1.15,-1.82,-0.12, 0.27,0.26),0.3);  // trapezius slope
+  d=smin(d,sdE(x,y,z, 0,-1.95,-0.06, 1.2,0.32,0.5),0.3);                      // upper chest / back
+  d=smin(d,sdCone(X,y,z, 0.12,-1.64,0.2, 0.95,-1.7,0.12, 0.07,0.06),0.12);    // clavicles
+  return Math.max(d, -(y+2.05));
+}
+// collision version: same shape, not cut, with the rest of the torso so hanging hair drapes smoothly instead of catching on the cut
+function bodyColSDF(x,y,z){
+  const X=Math.abs(x);
+  let d=sdCone(x,y,z, 0,-0.5,-0.12, 0,-1.6,-0.08, 0.40,0.44);
+  d=smin(d,sdCone(X,y,z, 0.25,-1.45,-0.14, 1.15,-1.82,-0.12, 0.27,0.26),0.3);
+  d=smin(d,sdE(x,y,z, 0,-1.95,-0.06, 1.2,0.32,0.5),0.3);
+  d=smin(d,sdE(x,y,z, 0,-3.3,-0.05, 1.2,1.6,0.52),0.45);
+  d=smin(d,sdCone(X,y,z, 1.25,-1.95,-0.08, 1.45,-3.6,-0.1, 0.33,0.3),0.15);
+  return d;
+}
+function makeGrid(fn, min, h, n) {
+  const [nx,ny,nz] = n, D = new Float32Array(nx*ny*nz), G4 = new Float32Array(nx*ny*nz*4);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
+    D[i+nx*(j+ny*k)] = fn(min[0]+i*h, min[1]+j*h, min[2]+k*h);
+  const id = (i,j,k) => clamp(i,0,nx-1)+nx*(clamp(j,0,ny-1)+ny*clamp(k,0,nz-1));
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const gx = D[id(i+1,j,k)]-D[id(i-1,j,k)], gy = D[id(i,j+1,k)]-D[id(i,j-1,k)], gz = D[id(i,j,k+1)]-D[id(i,j,k-1)];
+    const l = Math.hypot(gx,gy,gz)||1, o = id(i,j,k)*4;
+    G4[o] = gx/l; G4[o+1] = gy/l; G4[o+2] = gz/l; G4[o+3] = D[id(i,j,k)];
+  }
+  return {fn, min, h, n, data: G4};
+}
+let HG, BG;
+let sD = 0, sNx = 0, sNy = 1, sNz = 0;   // last sample
+function gridSample(Gd,x,y,z) {
+  const fx = (x-Gd.min[0])/Gd.h, fy = (y-Gd.min[1])/Gd.h, fz = (z-Gd.min[2])/Gd.h, n = Gd.n, g = Gd.data;
+  const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
+  if (i<0||j<0||k<0||i>=n[0]-1||j>=n[1]-1||k>=n[2]-1) { sD = 1; return false; }
+  const tx = fx-i, ty = fy-j, tz = fz-k, nx = n[0], nxy = nx*n[1];
+  let d = 0, ax = 0, ay = 0, az = 0;
+  for (let c = 0; c < 8; c++) {
+    const ox = c&1, oy = (c>>1)&1, oz = c>>2, w = (ox?tx:1-tx)*(oy?ty:1-ty)*(oz?tz:1-tz), o = (i+ox+(j+oy)*nx+(k+oz)*nxy)*4;
+    ax += w*g[o]; ay += w*g[o+1]; az += w*g[o+2]; d += w*g[o+3];
+  }
+  const l = Math.hypot(ax,ay,az)||1; sD = d; sNx = ax/l; sNy = ay/l; sNz = az/l; return true;
+}
+const sdfSample = (x,y,z) => gridSample(HG,x,y,z);
+function projectToSurface(q, off) { // q: head-local point near the skin -> moved onto skin + off
+  for (let it = 0; it < 4; it++) { if (!sdfSample(q[0],q[1],q[2])) break; const k = sD-off; q[0] -= sNx*k; q[1] -= sNy*k; q[2] -= sNz*k; }
+  return q;
+}
+function sdfNormal(x,y,z,fn=headSDF) { const e = 0.003;
+  const a = fn(x+e,y-e,z-e), b = fn(x-e,y-e,z+e), c = fn(x-e,y+e,z-e), d = fn(x+e,y+e,z+e);
+  const n = [a-b-c+d, -a-b+c+d, -a+b-c+d], l = Math.hypot(...n)||1; return n.map(v => v/l); }
+
+// ---------------------------------------------------------------- hairline
+function maxPolar(phi) { const k = (1 - Math.cos(phi)) / 2, a = Math.abs(phi); // rounded hairline with slightly receding temples
+  return (60 + 58 * Math.pow(k, 1.1) - 6*Math.exp(-(((a-0.62)/0.2)**2)) + 2*Math.exp(-((a/0.15)**2))) * Math.PI / 180; }
+const CR = [0,0.12,-0.06], CRR = [0.68,0.80,0.86];   // cranium centre / radii
+function scalpRoot(u) { // u: unit dir from cranium centre -> {u, q (local pos on skin), n, polar, mp}
+  const polar = Math.acos(clamp(u[1],-1,1)), phi = Math.atan2(u[0], u[2]), mp = maxPolar(phi);
+  if (polar > mp) return null;
+  const q = projectToSurface([CR[0]+u[0]*CRR[0], CR[1]+u[1]*CRR[1], CR[2]+u[2]*CRR[2]], 0.004);
+  sdfSample(q[0],q[1],q[2]);
+  return {u, q, n:[sNx,sNy,sNz], polar, mp};
+}
+
+// ---------------------------------------------------------------- simulation state
+let G = 0, pos, vel, prd, cor, rest, margin, segL, kShape = new Float32Array(NP), touch = new Uint8Array(0);
+let roots = [];
+// grid for hair-hair interaction + self-shadow density
+const GH = 0.2, GN = [25, 34, 25], GOFF = [-2.4, -5.0, -2.4];
+const GC = GN[0]*GN[1]*GN[2];
+const gw = new Float32Array(GC), gvx = new Float32Array(GC), gvy = new Float32Array(GC), gvz = new Float32Array(GC);
+let gmin = [0,0,0], simTime = 0;
+
+const sstep = (a,b,x) => { const t = clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+// keeps the space in front of the face clear: an invisible, smooth rounded shield hair slides around
+const SH_C = [0,-0.22,0.55], SH_R = [0.52,0.74,0.55];
+function faceShield(l, m) {
+  const ex = (l[0]-SH_C[0])/(SH_R[0]+m), ey = (l[1]-SH_C[1])/(SH_R[1]+m), ez = (l[2]-SH_C[2])/(SH_R[2]+m), k = Math.sqrt(ex*ex+ey*ey+ez*ez);
+  if (k >= 1 || k < 1e-6) return false;
+  l[0] = SH_C[0]+(l[0]-SH_C[0])/k; l[1] = SH_C[1]+(l[1]-SH_C[1])/k; l[2] = SH_C[2]+(l[2]-SH_C[2])/k; return true;
+}
+let side = new Float32Array(0), jitter = new Float32Array(0);
+const _l = [0,0,0];
+function collide(p, j, m, R, T, B, g) {
+  // sculpted head (baked SDF, head local space) + eyeballs
+  let x = p[j]-T[0], y = p[j+1]-T[1], z = p[j+2]-T[2];
+  let lx = R[0]*x+R[3]*y+R[6]*z, ly = R[1]*x+R[4]*y+R[7]*z, lz = R[2]*x+R[5]*y+R[8]*z, moved = false, contact = false;
+  _l[0] = lx; _l[1] = ly; _l[2] = lz; if (faceShield(_l, m)) { lx = _l[0]; ly = _l[1]; lz = _l[2]; moved = true; contact = true; }
+  if (sdfSample(lx,ly,lz)) { contact = contact || sD < m+0.03; if (sD < m) { const k = m-sD; lx += sNx*k; ly += sNy*k; lz += sNz*k; moved = true; } }
+  for (let e = 0; e < 2; e++) { const E = EYES[e], ex = lx-E[0], ey = ly-E[1], ez = lz-E[2], el = Math.sqrt(ex*ex+ey*ey+ez*ez), rr = EYE_R+m;
+    if (el < rr) { const k = rr/(el+1e-9); lx = E[0]+ex*k; ly = E[1]+ey*k; lz = E[2]+ez*k; moved = true; } }
+  if (moved) { p[j] = R[0]*lx+R[1]*ly+R[2]*lz+T[0]; p[j+1] = R[3]*lx+R[4]*ly+R[5]*lz+T[1]; p[j+2] = R[6]*lx+R[7]*ly+R[8]*lz+T[2]; }
+  // bust (translates with the head, does not rotate)
+  if (gridSample(BG, p[j]-B[0], p[j+1]-B[1], p[j+2]-B[2]) && sD < m) { const k = m-sD; p[j] += sNx*k; p[j+1] += sNy*k; p[j+2] += sNz*k; }
+  return contact;
+}
+
+function gridSplat() {
+  gw.fill(0); gvx.fill(0); gvy.fill(0); gvz.fill(0);
+  const inv = 1/GH, nx = GN[0], ny = GN[1], nxy = nx*ny;
+  for (let g = 0; g < G; g++) for (let i = 1; i < NP; i++) {
+    const j = (g*NP+i)*3;
+    const fx = (pos[j]-gmin[0])*inv, fy = (pos[j+1]-gmin[1])*inv, fz = (pos[j+2]-gmin[2])*inv;
+    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
+    if (ix<0||iy<0||iz<0||ix>=nx-1||iy>=ny-1||iz>=GN[2]-1) continue;
+    const tx = fx-ix, ty = fy-iy, tz = fz-iz, vx = vel[j], vy = vel[j+1], vz = vel[j+2];
+    for (let c = 0; c < 8; c++) {
+      const ox = c&1, oy = (c>>1)&1, oz = c>>2;
+      const w = (ox?tx:1-tx)*(oy?ty:1-ty)*(oz?tz:1-tz), id = ix+ox+(iy+oy)*nx+(iz+oz)*nxy;
+      gw[id] += w; gvx[id] += w*vx; gvy[id] += w*vy; gvz[id] += w*vz;
+    }
+  }
+}
+
+function gridGather(h) {
+  const fr = P.fric*0.35, rep = P.vol*0.9, inv = 1/GH, nx = GN[0], ny = GN[1], nxy = nx*ny;
+  if (fr <= 0 && rep <= 0) return;
+  for (let g = 0; g < G; g++) for (let i = 2; i < NP; i++) {
+    const j = (g*NP+i)*3;
+    const fx = (pos[j]-gmin[0])*inv, fy = (pos[j+1]-gmin[1])*inv, fz = (pos[j+2]-gmin[2])*inv;
+    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
+    if (ix<1||iy<1||iz<1||ix>=nx-2||iy>=ny-2||iz>=GN[2]-2) continue;
+    const tx = fx-ix, ty = fy-iy, tz = fz-iz;
+    let W = 0, vx = 0, vy = 0, vz = 0, gx = 0, gy = 0, gz = 0, rho = 0;
+    for (let c = 0; c < 8; c++) {
+      const ox = c&1, oy = (c>>1)&1, oz = c>>2;
+      const wx = ox?tx:1-tx, wy = oy?ty:1-ty, wz = oz?tz:1-tz;
+      const w = wx*wy*wz, id = ix+ox+(iy+oy)*nx+(iz+oz)*nxy, m = gw[id];
+      rho += w*m; gx += (ox?1:-1)*wy*wz*m; gy += (oy?1:-1)*wx*wz*m; gz += (oz?1:-1)*wx*wy*m;
+      if (m > 1e-6) { W += w; vx += w*gvx[id]/m; vy += w*gvy[id]/m; vz += w*gvz[id]/m; }
+    }
+    if (W > 1e-6) { vel[j] += fr*(vx/W-vel[j]); vel[j+1] += fr*(vy/W-vel[j+1]); vel[j+2] += fr*(vz/W-vel[j+2]); }
+    if (rep > 0 && rho > 8) { // push from dense to sparse regions -> volume (smooth trilinear gradient)
+      const k = rep*h*inv*0.35*Math.min(1, (rho-8)/10);
+      vel[j] -= gx*k; vel[j+1] -= gy*k; vel[j+2] -= gz*k;
+    }
+  }
+}
+
+// Dynamic Follow-The-Leader (Müller et al. 2012) + local shape matching + collisions
+// ---------------------------------------------------------------- grabbing hair
+let grab = null, grabMap = null, view = null;
+function updateGrabTargets() {
+  if (!grab) { grabMap = null; return; }
+  grabMap = new Map();
+  for (const s of grab.sel) {
+    const j = (s.g*NP+s.i)*3, t = [s.o[0]+grab.disp[0], s.o[1]+grab.disp[1], s.o[2]+grab.disp[2]];
+    grabMap.set(s.g, {i: s.i, w: s.w, D: [t[0]-pos[j], t[1]-pos[j+1], t[2]-pos[j+2]]});
+  }
+}
+function project(x,y,z) { const m = view.VP, cx = m[0]*x+m[4]*y+m[8]*z+m[12], cy = m[1]*x+m[5]*y+m[9]*z+m[13], cw = m[3]*x+m[7]*y+m[11]*z+m[15];
+  return [(cx/cw*0.5+0.5)*innerWidth, (0.5-cy/cw*0.5)*innerHeight, cw]; }
+function pickHair(mx, my) {
+  if (!view || !G) return null;
+  const R = Math.max(26, 48*Math.min(1, 7/cam.dist)*Math.min(1, innerHeight/700)+10), cand = [];
+  for (let g = 0; g < G; g++) {
+    let best = null;
+    for (let i = 3; i < NP; i += 1) { const j = (g*NP+i)*3, p = project(pos[j], pos[j+1], pos[j+2]), d = Math.hypot(p[0]-mx, p[1]-my);
+      if (d < R && (!best || d < best.d)) best = {g, i, d, z: p[2]}; }
+    if (best) cand.push(best);
+  }
+  if (!cand.length) return null;
+  // hair hidden behind the head can't be grabbed
+  const hc = project(head.T[0], head.T[1], head.T[2]), hr = project(head.T[0]+view.r[0]*0.62, head.T[1]+view.r[1]*0.62, head.T[2]+view.r[2]*0.62);
+  const overHead = Math.hypot(hc[0]-mx, hc[1]-my) < Math.hypot(hr[0]-hc[0], hr[1]-hc[1])*0.95;
+  let zmin = Math.min(...cand.map(c => c.z));
+  if (overHead && zmin > hc[2]-0.2) return null;
+  const sel = cand.filter(c => c.z < zmin + 0.55).sort((a,b) => a.d-b.d).slice(0, 90);
+  return {sel: sel.map(c => ({g: c.g, i: c.i, w: (1 - c.d/R)**1.2 * 0.85 + 0.15})), R};
+}
+function rayPlane(mx, my, P0) { // camera ray through the cursor, hit on the plane through P0 facing the camera
+  const f = view.f, r = view.r, u = view.u, t = Math.tan(0.31), a = innerWidth/innerHeight;
+  const nx = (mx/innerWidth)*2-1, ny = 1-(my/innerHeight)*2;
+  const d = [0,1,2].map(k => f[k] + r[k]*nx*t*a + u[k]*ny*t);
+  const den = d[0]*f[0]+d[1]*f[1]+d[2]*f[2], s = ((P0[0]-view.eye[0])*f[0]+(P0[1]-view.eye[1])*f[1]+(P0[2]-view.eye[2])*f[2])/den;
+  return [view.eye[0]+d[0]*s, view.eye[1]+d[1]*s, view.eye[2]+d[2]*s];
+}
+
+function simStep(h, pre) {
+  const R = head.R, T = head.T, B = head.pos;
+  const gy = -GRAV * P.grav, cd = 1.6, dampF = Math.exp(-(pre ? 6 : P.damp*3.0) * h), sD = 0.9;
+  // wind
+  const wa = simTime*0.13, gust = P.wind*45*(0.65+0.35*Math.sin(simTime*1.3)*Math.sin(simTime*0.71+1.0));
+  const Wx = Math.cos(wa)*gust*0.6 + gust*0.4, Wz = Math.sin(wa)*gust*0.6 + gust*0.5;
+  simTime += h;
+  gmin = [B[0]+GOFF[0], B[1]+GOFF[1], B[2]+GOFF[2]];
+  for (let i = 0; i < NP; i++) kShape[i] = pre ? 0.5*Math.pow(1-i/S, 1.3) : P.stiff*0.22*Math.pow(1-i/S, 4) + (i < 2 ? 0.1 : 0); // settling keeps the brushed shape near the scalp
+  // head motion since the last step (for scalp friction)
+  const Rp = head.Rp || R, Tp = head.Tp || T, mu = pre ? 0 : 0.22;
+  // 1. external forces
+  for (let g = 0; g < G; g++) {
+    const b = g*NP, j0 = b*3, r = roots[g];
+    const lx = rest[j0], ly = rest[j0+1], lz = rest[j0+2];
+    const wx = R[0]*lx+R[1]*ly+R[2]*lz+T[0], wy = R[3]*lx+R[4]*ly+R[5]*lz+T[1], wz = R[6]*lx+R[7]*ly+R[8]*lz+T[2];
+    vel[j0] = (wx-pos[j0])/h; vel[j0+1] = (wy-pos[j0+1])/h; vel[j0+2] = (wz-pos[j0+2])/h;
+    pos[j0] = wx; pos[j0+1] = wy; pos[j0+2] = wz;
+    for (let i = 1; i < NP; i++) {
+      const j = (b+i)*3;
+      let vx = vel[j], vy = vel[j+1] + gy*h, vz = vel[j+2];
+      const x = pos[j], y = pos[j+1], z = pos[j+2], tf = i/S;
+      const turb = 1 + 0.35*Math.sin(1.7*x + 2.3*simTime + y) ;
+      const wxl = Wx*turb, wyl = gust*0.22*Math.sin(2.1*y + 3.1*simTime + z*1.3), wzl = Wz*turb;
+      const c = cd*h*(0.4+0.6*tf);
+      vx += (wxl-vx)*c; vy += (wyl-vy)*c; vz += (wzl-vz)*c;
+      vel[j] = vx*dampF; vel[j+1] = vy*dampF; vel[j+2] = vz*dampF;
+    }
+  }
+  // 2. hair-hair interaction on a voxel grid
+  if (!pre) { gridSplat(); gridGather(h); }
+  // 3. constraints
+  for (let g = 0; g < G; g++) {
+    const b = g*NP, m = margin[g], L = segL[g];
+    const j0 = b*3; prd[j0] = pos[j0]; prd[j0+1] = pos[j0+1]; prd[j0+2] = pos[j0+2];
+    for (let i = 1; i < NP; i++) {
+      const j = (b+i)*3, jp = j-3;
+      let px = pos[j]+vel[j]*h, py = pos[j+1]+vel[j+1]*h, pz = pos[j+2]+vel[j+2]*h;
+      const gb = grabMap && grabMap.get(g);
+      if (gb && i <= gb.i) { const f = gb.w * 0.45 * (i/gb.i)**2; px += gb.D[0]*f; py += gb.D[1]*f; pz += gb.D[2]*f; }
+      const k = kShape[i];
+      if (k > 0) {
+        const rx = rest[j]-rest[jp], ry = rest[j+1]-rest[jp+1], rz = rest[j+2]-rest[jp+2];
+        px += (prd[jp] + R[0]*rx+R[1]*ry+R[2]*rz - px)*k;
+        py += (prd[jp+1] + R[3]*rx+R[4]*ry+R[5]*rz - py)*k;
+        pz += (prd[jp+2] + R[6]*rx+R[7]*ry+R[8]*rz - pz)*k;
+      }
+      const dx = px-prd[jp], dy = py-prd[jp+1], dz = pz-prd[jp+2];
+      const s = L / (Math.sqrt(dx*dx+dy*dy+dz*dz) + 1e-9);
+      const nx = prd[jp]+dx*s, ny = prd[jp+1]+dy*s, nz = prd[jp+2]+dz*s;
+      cor[j] = nx-px; cor[j+1] = ny-py; cor[j+2] = nz-pz;
+      prd[j] = nx; prd[j+1] = ny; prd[j+2] = nz;
+      const tc = collide(prd, j, m, R, T, B, g); touch[b+i] = tc ? 1 : 0;
+      if (tc && mu > 0) {
+        // scalp friction: hair resting on the head is carried with it instead of sliding off
+        const ox = pos[j]-Tp[0], oy = pos[j+1]-Tp[1], oz = pos[j+2]-Tp[2];
+        const lx = Rp[0]*ox+Rp[3]*oy+Rp[6]*oz, ly = Rp[1]*ox+Rp[4]*oy+Rp[7]*oz, lz = Rp[2]*ox+Rp[5]*oy+Rp[8]*oz;
+        prd[j]   += (R[0]*lx+R[1]*ly+R[2]*lz+T[0]-prd[j])*mu;
+        prd[j+1] += (R[3]*lx+R[4]*ly+R[5]*lz+T[1]-prd[j+1])*mu;
+        prd[j+2] += (R[6]*lx+R[7]*ly+R[8]*lz+T[2]-prd[j+2])*mu;
+        collide(prd, j, m, R, T, B, g);
+      }
+    }
+    for (let i = 1; i < NP; i++) {
+      const j = (b+i)*3, last = i === S;
+      vel[j]   = (prd[j]-pos[j])/h     - (last ? 0 : sD*cor[j+3]/h);
+      vel[j+1] = (prd[j+1]-pos[j+1])/h - (last ? 0 : sD*cor[j+4]/h);
+      vel[j+2] = (prd[j+2]-pos[j+2])/h - (last ? 0 : sD*cor[j+5]/h);
+      pos[j] = prd[j]; pos[j+1] = prd[j+1]; pos[j+2] = prd[j+2];
+      if (!pre) {
+        const r0 = b*3, hvx = vel[r0], hvy = vel[r0+1], hvz = vel[r0+2];        // root (head) velocity
+        let rx = vel[j]-hvx, ry = vel[j+1]-hvy, rz = vel[j+2]-hvz;
+        const sp2 = rx*rx+ry*ry+rz*rz, f = (touch[b+i] ? 0.8 : 1) * (sp2 < 0.0036 ? 0.82 : 1);
+        if (f < 1) { vel[j] = hvx+rx*f; vel[j+1] = hvy+ry*f; vel[j+2] = hvz+rz*f; }
+      }
+    }
+  }
+  head.Rp = R.slice(); head.Tp = T.slice();
+}
+
+function buildGuides() {
+  seed = 777; roots = [];
+  const N = 1500, ga = Math.PI*(3-Math.sqrt(5));
+  for (let k = 0; k < N; k++) {
+    const y = 1 - 2*(k+0.5)/N, r = Math.sqrt(1-y*y), th = ga*k;
+    const rt = scalpRoot([Math.cos(th)*r, y, Math.sin(th)*r]);
+    if (rt) roots.push(rt);
+  }
+  for (let k = 0; k < 120; k++) {
+    const phi = -Math.PI + (k+0.5)/120*2*Math.PI, pol = maxPolar(phi) - 0.035;
+    const rt = scalpRoot([Math.sin(pol)*Math.sin(phi), Math.cos(pol), Math.sin(pol)*Math.cos(phi)]);
+    if (rt) roots.push(rt);
+  }
+  G = roots.length;
+  pos = new Float32Array(G*NP*3); vel = new Float32Array(G*NP*3); prd = new Float32Array(G*NP*3);
+  cor = new Float32Array(G*NP*3); rest = new Float32Array(G*NP*3); touch = new Uint8Array(G*NP);
+  margin = new Float32Array(G); segL = new Float32Array(G); side = new Float32Array(G); jitter = new Float32Array(G);
+  for (let g = 0; g < G; g++) {
+    const r = roots[g];
+    segL[g] = P.length*(0.94 + 0.08*rnd())/S;
+    margin[g] = 0.012 + 0.085*Math.pow(1 - r.polar/r.mp, 1.3);   // crown hair layers on top
+    // comb: centre part, hair falls down the sides of the face; front half lands in front of the shoulders
+    let p = r.q.slice(); const sm = margin[g]+0.02;
+    const sx = side[g] = Math.abs(r.q[0]) > 0.015 ? Math.sign(r.q[0]) : (g % 2 ? 1 : -1), front = clamp((r.q[2]+0.25)/0.6, 0, 1);
+    jitter[g] = 0.045*rnd();
+    for (let i = 0; i < NP; i++) {
+      const j = (g*NP+i)*3;
+      if (i > 0) {
+        const near = sdfSample(p[0],p[1],p[2]) && sD < 0.2, n = [sNx,sNy,sNz];
+        let c;
+        if (near && p[1] > -0.4) {
+          const lat = clamp(1 - Math.abs(p[0])/0.75, 0, 1);
+          c = [sx*(0.25+1.5*lat), -1, -0.2 - 0.45*(1-front)];
+          const dn = c[0]*n[0]+c[1]*n[1]+c[2]*n[2]; if (dn < 0) c = c.map((v,a) => v - n[a]*dn);
+        } else c = [sx*0.05, -1, front > 0.5 ? 0.14 : -0.2];
+        const cl = Math.hypot(...c) || 1; p = p.map((v,a) => v + c[a]/cl*segL[g]);
+        faceShield(p, sm);
+        if (sdfSample(p[0],p[1],p[2]) && sD < sm) { const kk = sm-sD; p[0] += sNx*kk; p[1] += sNy*kk; p[2] += sNz*kk; }
+        if (gridSample(BG, p[0],p[1],p[2]) && sD < sm) { const kk = sm-sD; p[0] += sNx*kk; p[1] += sNy*kk; p[2] += sNz*kk; }
+      }
+      pos[j] = p[0]; pos[j+1] = p[1]; pos[j+2] = p[2];
+    }
+  }
+  rest.set(pos); // roots (index 0) are read from rest during settling
+  // settle a natural rest pose with the head at identity
+  const saveA = head.ang.slice(), saveP = head.pos.slice();
+  head.ang = [0,0,0]; head.pos = [0,0,0]; updateHeadXf();
+  for (let s = 0; s < 260; s++) simStep(1/60, true);
+  for (let s = 0; s < 60; s++) simStep(1/60, true); // second pass lets crown layers settle
+  rest.set(pos);
+  head.ang = saveA; head.pos = saveP; updateHeadXf();
+  placeAtRest();
+}
+function placeAtRest() {
+  const R = head.R, T = head.T; head.Rp = null; head.Tp = null;
+  for (let k = 0; k < G*NP; k++) {
+    const j = k*3, x = rest[j], y = rest[j+1], z = rest[j+2];
+    pos[j] = R[0]*x+R[1]*y+R[2]*z+T[0]; pos[j+1] = R[3]*x+R[4]*y+R[5]*z+T[1]; pos[j+2] = R[6]*x+R[7]*y+R[8]*z+T[2];
+  }
+  vel.fill(0);
+}
+
+// ---------------------------------------------------------------- GL helpers
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+function prog(vs, fs) { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]','')] = gl.getUniformLocation(p, a.name); }
+  return {p, u}; }
+
+const COMMON = `
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+uniform highp sampler3D uDens; uniform vec3 uGridMin; uniform vec3 uGridN; uniform float uInvH;
+float densAt(vec3 p){ return texture(uDens, ((p-uGridMin)*uInvH+0.5)/uGridN).r; }
+float hairShadow(vec3 p, vec3 L, float k){ float d=0.0; for(int i=1;i<=6;i++) d+=densAt(p+L*(0.06+float(i)*0.13)); return exp(-d*k); }
+uniform highp sampler3D uSdf; uniform vec3 uSdfMin; uniform vec3 uSdfN; uniform float uSdfInvH;
+vec4 sdfAt(vec3 q){ vec3 g=(q-uSdfMin)*uSdfInvH; if(any(lessThan(g,vec3(0.0)))||any(greaterThan(g,uSdfN-1.0))) return vec4(0,1,0,1); return texture(uSdf,(g+0.5)/uSdfN); }
+uniform highp sampler3D uBodySdf; uniform vec3 uBMin; uniform vec3 uBN; uniform float uBInvH;
+vec4 bodyAt(vec3 q){ vec3 g=(q-uBMin)*uBInvH; if(any(lessThan(g,vec3(0.0)))||any(greaterThan(g,uBN-1.0))) return vec4(0,1,0,1); return texture(uBodySdf,(g+0.5)/uBN); }
+float softShadow(vec3 q, vec3 L){ float r=1.0, t=0.04; for(int i=0;i<18;i++){ float d=sdfAt(q+L*t).w-0.006; r=min(r,4.0*d/t); t+=clamp(d,0.012,0.09); if(r<0.02||t>1.4) break; } return clamp(r,0.0,1.0); }
+`;
+
+// --- background
+const bgP = prog(`#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.9999,1.0); }`,
+`#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform float uAsp;
+void main(){ vec2 q=(vUv-vec2(0.42,0.62)); q.x*=uAsp; float r=length(q);
+  vec3 c=mix(vec3(0.20,0.195,0.19), vec3(0.045,0.045,0.05), smoothstep(0.0,1.1,r));
+  c+= (fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-0.5)/255.0;
+  o=vec4(c,1.0); }`);
+
+// --- head (skin) / neck
+const meshVS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm;
+uniform mat4 uVP; uniform mat3 uR; uniform vec3 uT;
+out vec3 vW; out vec3 vN; out vec3 vL; out vec3 vNL;
+void main(){ vW=uR*aPos+uT; vN=uR*aNrm; vL=aPos; vNL=aNrm; gl_Position=uVP*vec4(vW,1.0); }`;
+const meshP = prog(meshVS, `#version 300 es
+precision highp float; ${COMMON}
+in vec3 vW; in vec3 vN; in vec3 vL; in vec3 vNL; out vec4 o;
+uniform vec3 uBase, uHair, uKey, uRim, uCam, uKeyL, uBodyY; uniform int uIsHead;
+float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }
+vec3 wrapD(float nl, vec3 w){ return clamp((vec3(nl)+w)/(1.0+w),0.0,1.0); }
+void main(){
+  vec3 N=normalize(vN), V=normalize(uCam-vW), L=uKey, base=uBase;
+  float sh=hairShadow(vW+N*0.03,L,0.05), ao=1.0, oily=0.6, brow=0.0, ear=0.0;
+  vec3 q=vL;
+  if(uIsHead==1){
+    float X=abs(q.x);
+    // pores / micro variation
+    float pn=vn(q.xy*90.0+q.z*37.0)*0.5+vn(q.yz*210.0)*0.5;
+    N=normalize(N+(vN*0.0)+0.035*(pn-0.5)*normalize(cross(N,vec3(0.3,1.0,0.2))));
+    // scalp under hair
+    vec3 u=normalize((q-vec3(0.0,0.12,-0.06))/vec3(0.68,0.80,0.86));
+    float polar=acos(clamp(u.y,-1.0,1.0)), phi=atan(u.x,u.z), k=(1.0-cos(phi))*0.5, aph=abs(phi);
+    float mp=radians(60.0+58.0*pow(k,1.1)-6.0*exp(-pow((aph-0.62)/0.2,2.0))+2.0*exp(-pow(aph/0.15,2.0)));
+    float sc=smoothstep(mp+0.01,mp-0.16,polar)*0.85;
+    // lips
+    float le=pow(q.x/0.17,2.0)+pow((q.y+0.518)/0.075,2.0);
+    float lip=smoothstep(1.15,0.7,le)*smoothstep(0.66,0.76,q.z);
+    base=mix(base, base*vec3(0.92,0.6,0.58), lip*0.6);
+    base*=1.0-0.75*smoothstep(0.012,0.0,abs(q.y+0.52+0.03*pow(q.x/0.17,2.0)))*smoothstep(0.17,0.12,abs(q.x))*step(0.7,q.z);
+    // cheeks / nose warmth
+    base*=mix(vec3(1.0), vec3(1.06,0.9,0.88), exp(-pow(length(vec2(X-0.33,q.y+0.22))/0.16,2.0))*step(0.3,q.z));
+    base*=mix(vec3(1.0), vec3(1.05,0.88,0.86), exp(-pow(length(vec2(q.x,q.y+0.24))/0.09,2.0)));
+    oily=0.6+0.5*exp(-pow(length(vec2(q.x,q.y-0.32))/0.25,2.0))+0.5*exp(-pow(length(vec2(q.x,q.y+0.18))/0.1,2.0))+lip*0.6;
+    // eyebrows
+    float t=(X-0.07)/0.36, yb=0.215+0.05*sin(t*2.7)-0.015*t, w=0.03*(1.0-0.55*t);
+    brow=smoothstep(w,w*0.35,abs(q.y-yb))*step(0.0,t)*smoothstep(1.0,0.82,t)*smoothstep(0.55,0.66,q.z);
+    brow*=0.55+0.45*smoothstep(0.3,0.8,vn(vec2(X*160.0-(q.y-yb)*60.0,(q.y-yb)*30.0+X*8.0)));
+    vec3 browC=mix(uHair,vec3(0.02,0.012,0.008),0.55)*0.8;
+    base=mix(base,browC,brow*0.9);
+    // lash lines
+    vec3 E=vec3(sign(q.x)*0.255,0.012,0.655); float de=length(q-E)-(0.105+0.012);
+    float dx=X-0.255, ey=q.y-0.012, up=0.028-2.1*dx*dx+0.07*dx, lo=-0.032+2.3*dx*dx+0.05*dx;
+    float edgeU=smoothstep(0.012,0.0,abs(ey-up))*smoothstep(0.02,0.0,de)*smoothstep(0.125,0.09,abs(dx));
+    float edgeL=smoothstep(0.008,0.0,abs(ey-lo))*smoothstep(0.02,0.0,de)*smoothstep(0.12,0.08,abs(dx));
+    base=mix(base,vec3(0.012,0.008,0.006),clamp(edgeU*1.0+edgeL*0.45,0.0,1.0));
+    base=mix(base,uHair*0.55,sc*0.9);
+    ear=smoothstep(0.55,0.66,X)*smoothstep(0.3,0.15,abs(q.y+0.08));
+    // occlusion and cast shadows from the sculpt
+    ao=clamp((sdfAt(q+vNL*0.07).w+0.005)/0.07,0.0,1.0); ao=mix(0.55,1.0,ao);
+    sh*=mix(0.3,1.0,softShadow(q+vNL*0.05,uKeyL));
+  } else {
+    float by=vW.y-uBodyY.y;
+    base*=smoothstep(-2.07,-1.8,by);
+    ao=mix(0.6,1.0,clamp((bodyAt(vL+vNL*0.08).w+0.01)/0.08,0.0,1.0));
+  }
+  float nl=dot(N,L);
+  vec3 shc=pow(vec3(sh),vec3(0.55,1.0,1.25));                       // red-shifted shadow edge (subsurface)
+  vec3 diff=wrapD(nl,vec3(0.45,0.2,0.12))*shc;
+  vec3 H=normalize(L+V); float nh=max(dot(N,H),0.0), F=0.028+0.972*pow(1.0-max(dot(V,H),0.0),5.0);
+  float spec=(pow(nh,55.0)*0.7+pow(nh,14.0)*0.3)*F*oily*2.2*sh*step(0.0,nl);
+  float rim=pow(1.0-max(dot(N,V),0.0),3.0)*max(0.0,dot(N,uRim));
+  vec3 trans=vec3(0.9,0.22,0.1)*pow(max(0.0,dot(-V,L)),2.0)*ear*0.6;
+  vec3 F2=normalize(uCam-vW+vec3(0.0,1.5,0.0));                      // soft fill from the camera side
+  vec3 fill=wrapD(dot(N,F2),vec3(0.5,0.3,0.2))*0.45*vec3(0.9,0.95,1.05);
+  vec3 c=base*diff*vec3(2.1,2.0,1.85) + vec3(spec)*vec3(2.0,1.95,1.9)*(1.0-brow*0.8)
+        + base*(fill+(0.14+0.06*N.y))*ao + base*rim*vec3(0.6,0.7,0.9)*0.8 + base*trans;
+  c*=mix(1.0,ao,0.6);
+  o=vec4(pow(aces(c*1.05),vec3(1.0/2.2)),1.0);
+}`);
+// --- eyes
+const eyeP = prog(meshVS, `#version 300 es
+precision highp float; ${COMMON}
+in vec3 vW; in vec3 vN; in vec3 vL; in vec3 vNL; out vec4 o;
+uniform vec3 uKey, uKeyL, uRim, uCam, uCamL, uEyeC, uIris;
+float hs(float x){ return fract(sin(x*91.17)*43758.5453); }
+void main(){
+  vec3 d=normalize(vL-uEyeC), g=normalize(uCamL-uEyeC), f=vec3(0,0,1);
+  float cg=dot(g,f); if(cg<0.9){ vec3 s=normalize(g-f*cg); g=f*0.9+s*0.43589; }   // gaze follows camera, limited
+  vec3 e1=normalize(cross(vec3(0,1,0),g)), e2=cross(g,e1);
+  float a=acos(clamp(dot(d,g),-1.0,1.0)), ph=atan(dot(d,e2),dot(d,e1));
+  const float IR=0.56, PR=0.2;
+  float fib=0.7+0.3*sin(ph*37.0+sin(ph*11.0)*3.0)*sin(ph*23.0+a*20.0);
+  vec3 iris=uIris*mix(1.6,0.6,a/IR)*fib;
+  iris=mix(iris,uIris*vec3(1.6,1.3,0.8)*1.4,smoothstep(0.26,0.2,a)*0.6);                // collarette
+  iris*=mix(1.0,0.25,smoothstep(IR-0.12,IR,a));                                     // limbal ring
+  vec3 scl=vec3(0.78,0.74,0.70)*mix(vec3(1.0),vec3(1.0,0.78,0.74),smoothstep(0.7,1.4,a));
+  vec3 base=a<IR?iris:mix(iris*0.25,scl,smoothstep(IR,IR+0.05,a));
+  base=mix(vec3(0.004),base,smoothstep(PR-0.015,PR+0.01,a));
+  vec3 N=normalize(vN), V=normalize(uCam-vW), L=uKey;
+  float sh=softShadow(vL+vNL*0.03,uKeyL)*hairShadow(vW,L,0.05);
+  float ao=mix(0.45,1.0,clamp((sdfAt(vL+vNL*0.035).w+0.01)/0.05,0.0,1.0));
+  float nl=max(dot(N,L),0.0);
+  vec3 H=normalize(L+V); float spec=pow(max(dot(N,H),0.0),900.0)*6.0+pow(max(dot(N,H),0.0),90.0)*0.25;
+  vec3 c=base*(nl*sh*vec3(2.4,2.3,2.1)+0.25*ao) + vec3(spec)*sh*ao;
+  vec3 R=reflect(-V,N); c+=vec3(0.06,0.065,0.075)*smoothstep(-0.2,0.6,R.y)*ao;      // studio reflection
+  c*=ao;
+  o=vec4(pow(aces(c),vec3(1.0/2.2)),1.0);
+}`);
+
+// --- hair
+const hairP = prog(`#version 300 es
+precision highp float; precision highp sampler2D; ${COMMON}
+layout(location=0) in float aT;
+layout(location=1) in vec3 aG; layout(location=2) in vec3 aW; layout(location=3) in vec3 aOff; layout(location=4) in vec4 aRnd; layout(location=5) in float aEdge;
+uniform sampler2D uGuides; uniform mat4 uVP; uniform mat3 uHeadR; uniform mat3 uHeadRT; uniform vec3 uHeadT; uniform vec3 uHR;
+uniform float uCurl, uCurlF, uFrizz, uClump, uWave; uniform vec3 uKey, uBodyP;
+out vec3 vPos; out vec3 vTan; out float vT; out float vSh; out float vAO; out float vTone; out float vSeed; out float vA;
+const int NP=${NP};
+vec3 gp(int g,int i){ return texelFetch(uGuides, ivec2(clamp(i,0,NP-1),g),0).xyz; }
+void gs(int g,float s,out vec3 p,out vec3 d){
+  float fi=floor(s); int i=int(fi); float f=s-fi; if(i>=NP-1){ i=NP-2; f=1.0; }
+  vec3 p1=gp(g,i), p2=gp(g,i+1); vec3 p0=(i==0)?2.0*p1-p2:gp(g,i-1); vec3 p3=(i+2>NP-1)?2.0*p2-p1:gp(g,i+2);
+  vec3 b=p2-p0, c=2.0*p0-5.0*p1+4.0*p2-p3, e=-p0+3.0*p1-3.0*p2+p3;
+  p=0.5*(2.0*p1+b*f+c*f*f+e*f*f*f); d=0.5*(b+2.0*c*f+3.0*e*f*f);
+}
+float h1(float x){ return fract(sin(x*12.9898)*43758.5453); }
+void main(){
+  float t=aT*aRnd.y; float s=t*float(NP-1);
+  float cl=uClump*smoothstep(0.0,0.9,t);
+  vec3 w=mix(aW,vec3(1,0,0),cl);
+  vec3 p=vec3(0), d=vec3(0), pk, dk;
+  gs(int(aG.x),s,pk,dk); p+=w.x*pk; d+=w.x*dk;
+  gs(int(aG.y),s,pk,dk); p+=w.y*pk; d+=w.y*dk;
+  gs(int(aG.z),s,pk,dk); p+=w.z*pk; d+=w.z*dk;
+  p+=uHeadR*aOff*(1.0-0.85*cl);
+  vec3 dp=d*float(NP-1)*aRnd.y;
+  vec3 T=normalize(dp);
+  vec3 up=abs(T.y)<0.95?vec3(0,1,0):vec3(1,0,0);
+  vec3 N1=normalize(cross(T,up)), N2=cross(T,N1);
+  // curls: coherent per clump (guide), slight per-strand jitter
+  float gseed=h1(aG.x+1.0);
+  float ph=gseed*6.2831+aRnd.x*0.9;
+  float fq=uCurlF*(0.85+0.3*gseed);
+  float ramp=smoothstep(0.03,0.22,t);
+  float amp=uCurl*ramp*(0.8+0.4*h1(aRnd.x*7.0));
+  float an=t*fq*6.2831+ph;
+  p+=amp*(cos(an)*N1+sin(an)*N2);
+  dp+=amp*fq*6.2831*aRnd.y*(-sin(an)*N1+cos(an)*N2);
+  // soft S-waves, coherent per lock, growing toward the ends
+  { vec3 No=normalize(p-uHeadT); No=normalize(No-T*dot(No,T)+1e-4); vec3 Sd=normalize(cross(T,No));
+    float wf=2.5*(0.92+0.16*gseed), wa=uWave*0.17*smoothstep(0.12,0.45,t)*(0.55+0.45*t)*(0.85+0.3*h1(aG.x*3.1));
+    float wn=t*wf*6.2831+gseed*6.2831+aRnd.x*0.15;
+    p+=wa*(sin(wn)*Sd+0.45*cos(wn)*No);
+    dp+=wa*wf*6.2831*aRnd.y*(cos(wn)*Sd-0.45*sin(wn)*No); }
+  // frizz & flyaways
+  float fz=uFrizz*t*t*0.09*(1.0+2.5*aRnd.w);
+  float q=aRnd.x*40.0;
+  p+=fz*vec3(sin(t*31.0+q),sin(t*37.0+q*1.7),sin(t*27.0+q*2.3));
+  dp+=fz*vec3(31.0*cos(t*31.0+q),37.0*cos(t*37.0+q*1.7),27.0*cos(t*27.0+q*2.3))*aRnd.y;
+  // never through the face: push out of the sculpted skin, eyeballs and neck
+  vec3 ql=uHeadRT*(p-uHeadT); float mg=0.012+0.01*t;
+  { vec3 sc=vec3(0.0,-0.22,0.55), sr=vec3(0.52,0.74,0.55)+mg; float k=length((ql-sc)/sr); if(k<1.0) ql=sc+(ql-sc)/max(k,1e-4); }  // face shield
+  vec4 sd=sdfAt(ql);
+  if(sd.w<mg) ql+=sd.xyz*(mg-sd.w);
+  for(int e=0;e<2;e++){ vec3 E=vec3(e==0?-0.255:0.255,0.012,0.655); vec3 r=ql-E; float l=length(r); if(l<0.12) ql=E+r*(0.12/max(l,1e-4)); }
+  p=uHeadR*ql+uHeadT;
+  { vec4 bd=bodyAt(p-uBodyP); if(bd.w<mg) p+=bd.xyz*(mg-bd.w); }
+  vTan=normalize(dp); vPos=p; vT=aT; vTone=aRnd.z*(0.82+0.36*gseed); vSeed=aRnd.x;
+  // self shadow (deep opacity through density grid) + head occlusion
+  float shd=hairShadow(p,uKey,0.045);
+  vec3 o=uHeadRT*(p-uHeadT)/uHR, dr=(uHeadRT*uKey)/uHR;
+  float A=dot(dr,dr), Bq=dot(o,dr), Cq=dot(o,o)-1.0, disc=Bq*Bq-A*Cq;
+  if(disc>0.0 && -Bq>0.0) shd*=mix(1.0,0.12,smoothstep(0.0,0.08*A,disc));
+  vSh=shd; vAO=exp(-densAt(p)*0.022);
+  vA=(1.0-smoothstep(0.82,1.0,aT))*0.92*mix(0.45*smoothstep(0.0,0.06,aT),1.0,aEdge);
+  gl_Position=uVP*vec4(p,1.0);
+}`,
+`#version 300 es
+precision highp float;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+in vec3 vPos; in vec3 vTan; in float vT; in float vSh; in float vAO; in float vTone; in float vSeed; in float vA; out vec4 o;
+uniform vec3 uHair, uKey, uRim, uCam, uHeadC;
+vec3 kk(vec3 T, vec3 L, vec3 V, vec3 Nh, vec3 base, float spark){
+  float TL=dot(T,L); float sTL=sqrt(max(0.0,1.0-TL*TL));
+  float wrap=clamp(dot(Nh,L)*0.5+0.5,0.0,1.0);
+  vec3 diff=base*sTL*mix(0.3,1.0,wrap);
+  vec3 H=normalize(L+V);
+  vec3 T1=normalize(T+Nh*0.10), T2=normalize(T-Nh*0.16);   // R lobe shifted to root, TRT to tip
+  float d1=dot(T1,H), d2=dot(T2,H);
+  float R=pow(sqrt(max(0.0,1.0-d1*d1)),220.0), TRT=pow(sqrt(max(0.0,1.0-d2*d2)),36.0);
+  float vis=smoothstep(-0.2,0.25,dot(Nh,L));
+  vec3 spec=(vec3(0.16)*R + base*1.3*TRT*spark)*vis;
+  vec3 tt=base*pow(max(0.0,dot(-V,L)),5.0)*1.1;               // forward transmission (backlit glow)
+  return diff+spec+tt;
+}
+void main(){
+  vec3 T=normalize(vTan), V=normalize(uCam-vPos), Nh=normalize(vPos-uHeadC);
+  vec3 base=uHair*vTone*mix(0.88,1.18,smoothstep(0.15,0.95,vT));
+  float spark=0.45+1.1*fract(sin(vSeed*91.3+floor(vT*14.0)*13.1)*43758.5);
+  vec3 c=kk(T,uKey,V,Nh,base,spark)*vSh*vec3(2.6,2.45,2.25)
+        +kk(T,uRim,V,Nh,base,1.0)*vec3(0.55,0.65,0.85)*0.8;
+  c+=base*0.35*vec3(0.85,0.9,1.0);
+  c*=vAO*mix(0.75,1.0,smoothstep(0.0,0.25,vT));
+  o=vec4(pow(aces(c*1.1),vec3(1.0/2.2)),vA);
+}`);
+
+// ---------------------------------------------------------------- meshes
+function traceMesh(Gd, fn, C, W, H, R0) { // star-shaped surface: trace each direction inward onto the SDF
+  const P_ = [], N_ = [], I = [];
+  for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) {
+    const th = y/H*Math.PI, ph = x/W*Math.PI*2, u = [Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph)];
+    let t = R0, q = [0,0,0];
+    for (let it = 0; it < 400; it++) {
+      q = [C[0]+u[0]*t, C[1]+u[1]*t, C[2]+u[2]*t];
+      const d = gridSample(Gd,q[0],q[1],q[2]) ? sD : 0.04;
+      if (d < 0.07) break; t -= Math.max(d*0.9, 0.003);
+    }
+    for (let it = 0; it < 120; it++) {           // exact sphere tracing on the analytic sculpt near the skin
+      q = [C[0]+u[0]*t, C[1]+u[1]*t, C[2]+u[2]*t];
+      const d = fn(q[0],q[1],q[2]); if (d < 0.0004) break; t -= Math.max(d*0.8, 0.0008);
+    }
+    P_.push(...q); N_.push(...sdfNormal(q[0],q[1],q[2],fn));
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = y*(W+1)+x, b = a+W+1; I.push(a,b,a+1, a+1,b,b+1); }
+  return mkMesh(P_, I, false, N_);
+}
+function sphereMesh(c, r) {
+  const W = 48, H = 32, P_ = [], N_ = [], I = [];
+  for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) {
+    const th = y/H*Math.PI, ph = x/W*Math.PI*2, u = [Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph)];
+    P_.push(c[0]+u[0]*r, c[1]+u[1]*r, c[2]+u[2]*r); N_.push(...u);
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = y*(W+1)+x, b = a+W+1; I.push(a,b,a+1, a+1,b,b+1); }
+  return mkMesh(P_, I, false, N_);
+}
+function mkMesh(P_, I, flip, NN) {
+  let N = new Float32Array(P_.length);
+  if (NN) N = new Float32Array(NN); else {
+  for (let i = 0; i < I.length; i += 3) {
+    const a = I[i]*3, b = I[i+1]*3, c = I[i+2]*3;
+    const ux = P_[b]-P_[a], uy = P_[b+1]-P_[a+1], uz = P_[b+2]-P_[a+2], vx = P_[c]-P_[a], vy = P_[c+1]-P_[a+1], vz = P_[c+2]-P_[a+2];
+    const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+    for (const k of [a,b,c]) { N[k] += nx; N[k+1] += ny; N[k+2] += nz; }
+  }
+  for (let i = 0; i < N.length; i += 3) { const l = (Math.hypot(N[i],N[i+1],N[i+2])||1)*(flip?-1:1); N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
+  }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(P_), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, N, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return {vao, n: I.length};
+}
+let headM, eyeM, bodyM;
+
+// ---------------------------------------------------------------- hair GPU data
+const guideTex = gl.createTexture();
+let guideData;
+const densTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_3D, densTex);
+gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, GN[0], GN[1], GN[2], 0, gl.RED, gl.FLOAT, gw);
+for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
+
+let sdfTex, bodyTex;
+function upload3D(Gd) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, Gd.n[0], Gd.n[1], Gd.n[2], 0, gl.RGBA, gl.FLOAT, Gd.data);
+  for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
+  return t;
+}
+const hairVAO = gl.createVertexArray();
+const tBuf = gl.createBuffer(), instBuf = gl.createBuffer();
+let nChildren = 0;
+gl.bindVertexArray(hairVAO);
+gl.bindBuffer(gl.ARRAY_BUFFER, tBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({length: RS+1}, (_, i) => i/RS)), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+[[1,3,0],[2,3,12],[3,3,24],[4,4,36],[5,1,52]].forEach(([l,n,o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 56, o); gl.vertexAttribDivisor(l, 1); });
+gl.bindVertexArray(null);
+
+function allocGuideTex() {
+  guideData = new Float32Array(G*NP*4);
+  gl.bindTexture(gl.TEXTURE_2D, guideTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NP, G, 0, gl.RGBA, gl.FLOAT, guideData);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+}
+function buildChildren() {
+  seed = 4242;
+  const n = P.density|0, data = new Float32Array(n*14);
+  let c = 0;
+  const gu = new Float32Array(G*3); roots.forEach((r,g) => { gu[g*3] = r.u[0]; gu[g*3+1] = r.u[1]; gu[g*3+2] = r.u[2]; });
+  while (c < n) {
+    const z = rnd()*1.6-0.6, a = rnd()*Math.PI*2, rr = Math.sqrt(1-z*z);
+    const rt = scalpRoot([Math.cos(a)*rr, z, Math.sin(a)*rr]); if (!rt || rt.polar > rt.mp - 0.03) continue;
+    const edge = clamp((rt.mp - rt.polar - 0.03)/0.16, 0, 1); if (rnd() > 0.25 + 0.75*edge) continue;
+    let b = [-1,-1,-1], bd = [1e9,1e9,1e9];
+    const cs = Math.abs(rt.q[0]) > 0.015 ? Math.sign(rt.q[0]) : (rnd() < 0.5 ? -1 : 1);   // never blend across the part
+    for (let g = 0; g < G; g++) {
+      if (side[g] !== cs) continue;
+      const dx = gu[g*3]-rt.u[0], dy = gu[g*3+1]-rt.u[1], dz = gu[g*3+2]-rt.u[2], d = dx*dx+dy*dy+dz*dz;
+      if (d < bd[2]) { if (d < bd[1]) { if (d < bd[0]) { bd = [d,bd[0],bd[1]]; b = [g,b[0],b[1]]; } else { bd = [bd[0],d,bd[1]]; b = [b[0],g,b[1]]; } } else { bd[2] = d; b[2] = g; } }
+    }
+    let w = bd.map(d => 1/(d+1e-5)); const ws = w[0]+w[1]+w[2]; w = w.map(v => v/ws);
+    const o = [0,1,2].map(i => rt.q[i] - (w[0]*roots[b[0]].q[i] + w[1]*roots[b[1]].q[i] + w[2]*roots[b[2]].q[i]) + rt.n[i]*0.004);
+    const k = c*14;
+    data.set([b[0],b[1],b[2], w[0],w[1],w[2], o[0],o[1],o[2], rnd(), 0.86+0.14*Math.pow(rnd(),0.5), 0.72+0.5*rnd()*(rnd()<0.08?1.6:1), rnd()<0.04?1:0, edge], k);
+    c++;
+  }
+  nChildren = n;
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+}
+function uploadGuides() {
+  for (let k = 0, n = G*NP; k < n; k++) { guideData[k*4] = pos[k*3]; guideData[k*4+1] = pos[k*3+1]; guideData[k*4+2] = pos[k*3+2]; guideData[k*4+3] = side[(k/NP)|0] + jitter[(k/NP)|0]*0.5*side[(k/NP)|0]; }
+  gl.bindTexture(gl.TEXTURE_2D, guideTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NP, G, gl.RGBA, gl.FLOAT, guideData);
+  gl.bindTexture(gl.TEXTURE_3D, densTex);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, GN[0], GN[1], GN[2], gl.RED, gl.FLOAT, gw);
+}
+
+// ---------------------------------------------------------------- camera & input
+const cam = {th: 0.35, ph: 0.06, dist: 7.6, tgt: [0, -1.05, 0]};
+let dpr = 1;
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth*dpr|0; cv.height = innerHeight*dpr|0; }
+addEventListener('resize', resize); resize();
+const ptrs = new Map(); let mode = null, pinch = 0;
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  mode = ptrs.size > 1 ? 'two' : (e.button === 2 || e.shiftKey) ? 'move' : (e.ctrlKey || e.metaKey || e.altKey) ? 'turn' : 'orbit';
+  if (mode === 'two') { pinch = pdist(); grab = null; updateGrabTargets(); }
+  if (mode === 'orbit') {
+    const pk = pickHair(e.clientX, e.clientY);
+    if (pk) {
+      const sel = pk.sel.map(s => { const j = (s.g*NP+s.i)*3; return {...s, o: [pos[j], pos[j+1], pos[j+2]]}; });
+      const c = [0,1,2].map(k => sel.reduce((a,s) => a + s.o[k], 0)/sel.length);
+      grab = {sel, c, start: rayPlane(e.clientX, e.clientY, c), disp: [0,0,0]}; mode = 'hair';
+      cv.style.cursor = 'grabbing'; showRing(e.clientX, e.clientY, pk.R, true);
+    }
+  }
+});
+function pdist() { const v = [...ptrs.values()]; return Math.hypot(v[0][0]-v[1][0], v[0][1]-v[1][1]); }
+function camBasis() {
+  const e = [Math.sin(cam.th)*Math.cos(cam.ph), Math.sin(cam.ph), Math.cos(cam.th)*Math.cos(cam.ph)];
+  const r = [Math.cos(cam.th), 0, -Math.sin(cam.th)];
+  const u = [r[1]*e[2]-r[2]*e[1], r[2]*e[0]-r[0]*e[2], r[0]*e[1]-r[1]*e[0]].map(v => -v);
+  return {e, r, u};
+}
+function moveHead(dx, dy) {
+  const {r, u} = camBasis(), k = cam.dist*0.0016;
+  for (let i = 0; i < 3; i++) head.tgt[i] = clamp(head.tgt[i] + r[i]*dx*k - u[i]*dy*k, -2.5, 2.5);
+}
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) {   // hover: show that hair can be grabbed
+    if (e.pointerType === 'mouse') { const pk = pickHair(e.clientX, e.clientY); cv.style.cursor = pk ? 'grab' : ''; pk ? showRing(e.clientX, e.clientY, pk.R, false) : hideRing(); }
+    return;
+  }
+  const p = ptrs.get(e.pointerId), dx = e.clientX-p[0], dy = e.clientY-p[1];
+  if (mode === 'hair') {
+    const q = rayPlane(e.clientX, e.clientY, grab.c);
+    grab.disp = [q[0]-grab.start[0], q[1]-grab.start[1], q[2]-grab.start[2]];
+    const L = Math.hypot(...grab.disp), mx = P.length*0.7; if (L > mx) grab.disp = grab.disp.map(v => v*mx/L);
+    showRing(e.clientX, e.clientY, null, true); ptrs.set(e.pointerId, [e.clientX, e.clientY]); return;
+  }
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (mode === 'orbit') { cam.th -= dx*0.006; cam.ph = clamp(cam.ph + dy*0.005, -0.6, 1.2); }
+  else if (mode === 'move') moveHead(dx, dy);
+  else if (mode === 'turn') { head.atgt[0] = clamp(head.atgt[0] + dx*0.008, -1.4, 1.4); head.atgt[1] = clamp(head.atgt[1] + dy*0.006, -0.6, 0.6); }
+  else if (mode === 'two' && ptrs.size > 1) { moveHead(dx/2, dy/2); const d = pdist(); cam.dist = clamp(cam.dist*pinch/d, 2.2, 13); pinch = d; }
+});
+const up = e => { ptrs.delete(e.pointerId); if (mode === 'hair') { grab = null; grabMap = null; cv.style.cursor = ''; hideRing(); } if (!ptrs.size) mode = null; else if (ptrs.size === 1) mode = 'orbit'; };
+cv.addEventListener('pointerleave', () => { if (mode !== 'hair') hideRing(); });
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist*Math.exp(e.deltaY*0.001), 2.2, 13); }, {passive: false});
+
+const ring = document.getElementById('ring');
+function showRing(x, y, R, active) { ring.style.display = 'block'; ring.style.left = x+'px'; ring.style.top = y+'px';
+  if (R) { ring.style.width = ring.style.height = (2*R)+'px'; } ring.classList.toggle('on', active); }
+function hideRing() { ring.style.display = 'none'; }
+// ---------------------------------------------------------------- UI
+const sw = document.getElementById('sw');
+sw.innerHTML = COLORS.map((c,i) => `<button aria-label="${c[0]}" title="${c[0]}" aria-pressed="${i===P.color}" style="background:${c[2]}" data-i="${i}"></button>`).join('');
+sw.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; P.color = +b.dataset.i; sw.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+for (const [id, list, key] of [['skinSw', SKINS, 'skin'], ['eyeSw', IRIS, 'eye']]) {
+  const el = document.getElementById(id);
+  el.innerHTML = list.map((c,i) => `<button aria-label="${c[0]}" title="${c[0]}" aria-pressed="${i===P[key]}" style="background:${c[2]}" data-i="${i}"></button>`).join('');
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; P[key] = +b.dataset.i; el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+}
+const fmt = {length: v => (v*12).toFixed(0)+'cm', density: v => (v/1000).toFixed(0)+'k', lightA: v => (v*57.3).toFixed(0)+'°'};
+let rebuildT = 0;
+for (const id of ['length','wave','curl','frizz','clump','density','stiff','damp','fric','vol','grav','wind','lightA']) {
+  const el = document.getElementById(id), out = el.nextElementSibling;
+  const show = () => out.textContent = fmt[id] ? fmt[id](+el.value) : (+el.value).toFixed(2);
+  el.value = P[id]; show();
+  el.addEventListener('input', () => { P[id] = +el.value; show();
+    if (id === 'length') { clearTimeout(rebuildT); rebuildT = setTimeout(() => { buildGuides(); allocGuideTex(); buildChildren(); }, 200); }
+    if (id === 'density') { clearTimeout(rebuildT); rebuildT = setTimeout(buildChildren, 150); } });
+}
+document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
+  const a = b.dataset.a;
+  if (a === 'reset') { head.tgt = [0,0,0]; head.atgt = [0,0,0]; head.pos = [0,0,0]; head.ang = [0,0,0]; head.vel = [0,0,0]; head.avel = [0,0,0]; head.anims = []; updateHeadXf(); placeAtRest(); return; }
+  head.anims.push({a, t: 0, dir: head.whip = -head.whip || 1});
+}));
+const idleB = document.getElementById('idle');
+idleB.addEventListener('click', () => { P.idle = !P.idle; idleB.setAttribute('aria-pressed', P.idle); });
+document.getElementById('hide').onclick = () => document.body.classList.add('min');
+document.getElementById('show').onclick = () => document.body.classList.remove('min');
+
+// ---------------------------------------------------------------- head animation
+function animateHead(dt, t) {
+  const off = [0,0,0], poff = [0,0,0];
+  if (P.idle) { off[0] += 0.14*Math.sin(t*0.45) + 0.05*Math.sin(t*1.1); off[1] += 0.05*Math.sin(t*0.33+1); off[2] += 0.03*Math.sin(t*0.6); }
+  head.anims = head.anims.filter(A => {
+    A.t += dt; const τ = A.t;
+    if (A.a === 'shake') { off[0] += 0.6*Math.sin(τ*2*Math.PI*2.3)*Math.exp(-1.4*τ); return τ < 3; }
+    if (A.a === 'nod') { off[1] += 0.38*Math.sin(τ*2*Math.PI*1.8)*Math.exp(-1.6*τ); return τ < 3; }
+    if (A.a === 'whip') { const k = τ < 0.25 ? 1 : Math.max(0, 1-(τ-0.25)/0.9); off[0] += A.dir*1.15*Math.sin(Math.min(1,τ/0.25)*Math.PI/2)*k; off[1] -= 0.25*Math.sin(Math.min(1,τ/0.25)*Math.PI)*(τ<0.25?1:0); return τ < 1.3; }
+    if (A.a === 'jump') { if (τ < 0.7) poff[1] += 1.4*Math.sin(Math.PI*τ/0.7); return τ < 0.8; }
+    return false;
+  });
+  const ka = 700, ca = 2*Math.sqrt(ka), kp = 260, cp = 2*Math.sqrt(kp)*0.9;
+  for (let i = 0; i < 3; i++) {
+    head.avel[i] += (ka*(head.atgt[i]+off[i]-head.ang[i]) - ca*head.avel[i])*dt; head.ang[i] += head.avel[i]*dt;
+    head.vel[i] += (kp*(head.tgt[i]+poff[i]-head.pos[i]) - cp*head.vel[i])*dt; head.pos[i] += head.vel[i]*dt;
+  }
+  updateHeadXf();
+}
+
+// ---------------------------------------------------------------- loop
+const stats = document.getElementById('stats');
+let last = performance.now(), acc = 0, fpsT = 0, frames = 0, fps = 0, clock = 0;
+const H_ = 1/120;
+function frame(now) {
+  let dt = Math.min(0.05, (now - last)/1000); last = now; acc += dt;
+  let n = 0;
+  while (acc >= H_ && n < 4) { animateHead(H_, clock); clock += H_; updateGrabTargets(); simStep(H_, false); acc -= H_; n++; }
+  if (n === 4) acc = 0;
+  uploadGuides();
+  render();
+  frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames/fpsT; frames = 0; fpsT = 0;
+    stats.textContent = `${fps.toFixed(0)} fps · ${G} simulated guides · ${(nChildren/1000).toFixed(0)}k rendered strands`; }
+  requestAnimationFrame(frame);
+}
+
+function render() {
+  const W = cv.width, Hh = cv.height;
+  gl.viewport(0, 0, W, Hh);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const {e} = camBasis();
+  const tg = [cam.tgt[0]+head.pos[0]*0.5, cam.tgt[1]+head.pos[1]*0.5, cam.tgt[2]+head.pos[2]*0.5];
+  const eye = [tg[0]+e[0]*cam.dist, tg[1]+e[1]*cam.dist, tg[2]+e[2]*cam.dist];
+  const VP = mul4(persp(0.62, W/Hh, 0.1, 100), lookAt(eye, tg, [0,1,0]));
+  { const f = [tg[0]-eye[0], tg[1]-eye[1], tg[2]-eye[2]], fl = Math.hypot(...f); f.forEach((v,i) => f[i] = v/fl);
+    const b = camBasis(); view = {VP, eye, f, r: b.r, u: b.u}; }
+  const la = P.lightA, key = [Math.sin(la)*0.75, 0.62, Math.cos(la)*0.75]; const kl = Math.hypot(...key); key.forEach((v,i) => key[i] = v/kl);
+  const rim = [-Math.sin(la)*0.6, 0.35, -Math.cos(la)*0.7]; const rl = Math.hypot(...rim); rim.forEach((v,i) => rim[i] = v/rl);
+  const hair = COLORS[P.color][1];
+
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(bgP.p); gl.uniform1f(bgP.u.uAsp, W/Hh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  const R = head.R, T = head.T, toL = v => [R[0]*v[0]+R[3]*v[1]+R[6]*v[2], R[1]*v[0]+R[4]*v[1]+R[7]*v[2], R[2]*v[0]+R[5]*v[1]+R[8]*v[2]];
+  const keyL = toL(key), camL = toL([eye[0]-T[0], eye[1]-T[1], eye[2]-T[2]]);
+  const setCommon = u => {
+    gl.uniform1i(u.uDens, 1); gl.uniform3fv(u.uGridMin, gmin); gl.uniform3fv(u.uGridN, GN); gl.uniform1f(u.uInvH, 1/GH);
+    gl.uniform1i(u.uSdf, 2); gl.uniform3fv(u.uSdfMin, HG.min); gl.uniform3fv(u.uSdfN, HG.n); gl.uniform1f(u.uSdfInvH, 1/HG.h);
+    gl.uniform1i(u.uBodySdf, 3); gl.uniform3fv(u.uBMin, BG.min); gl.uniform3fv(u.uBN, BG.n); gl.uniform1f(u.uBInvH, 1/BG.h);
+    gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uKey, key); if (u.uRim) gl.uniform3fv(u.uRim, rim);
+    gl.uniform3fv(u.uCam, eye); gl.uniform3fv(u.uHair, hair); if (u.uKeyL) gl.uniform3fv(u.uKeyL, keyL);
+  };
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_3D, bodyTex);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_3D, sdfTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, densTex);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, guideTex);
+  const skin = SKINS[P.skin][1];
+  gl.useProgram(meshP.p); setCommon(meshP.u);
+  // head
+  gl.uniformMatrix3fv(meshP.u.uR, false, colMajor(R)); gl.uniform3fv(meshP.u.uT, T);
+  gl.uniform1i(meshP.u.uIsHead, 1); gl.uniform3fv(meshP.u.uBase, skin);
+  gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+  gl.bindVertexArray(headM.vao); gl.drawElements(gl.TRIANGLES, headM.n, gl.UNSIGNED_INT, 0);
+  // neck
+  gl.uniformMatrix3fv(meshP.u.uR, false, [1,0,0,0,1,0,0,0,1]); gl.uniform3fv(meshP.u.uT, head.pos); gl.uniform1i(meshP.u.uIsHead, 0);
+  gl.uniform3fv(meshP.u.uBodyY, head.pos); gl.uniform3fv(meshP.u.uBase, skin.map(v => v*0.97));
+  bodyM.forEach(m => { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); });
+  // eyes
+  gl.useProgram(eyeP.p); setCommon(eyeP.u);
+  gl.uniformMatrix3fv(eyeP.u.uR, false, colMajor(R)); gl.uniform3fv(eyeP.u.uT, T);
+  gl.uniform3fv(eyeP.u.uCamL, camL); gl.uniform3fv(eyeP.u.uIris, IRIS[P.eye][1]);
+  eyeM.forEach((m, i) => { gl.uniform3fv(eyeP.u.uEyeC, EYES[i]); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); });
+
+  // hair
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(hairP.p); setCommon(hairP.u);
+  gl.uniform1i(hairP.u.uGuides, 0);
+  gl.uniformMatrix3fv(hairP.u.uHeadR, false, colMajor(head.R)); gl.uniformMatrix3fv(hairP.u.uHeadRT, false, head.R);
+  gl.uniform3fv(hairP.u.uHeadT, head.T); gl.uniform3fv(hairP.u.uHeadC, head.T); gl.uniform3fv(hairP.u.uHR, HR);
+  gl.uniform1f(hairP.u.uCurl, P.curl*0.11); gl.uniform1f(hairP.u.uCurlF, 2.5 + P.curl*16);
+  gl.uniform1f(hairP.u.uFrizz, P.frizz); gl.uniform1f(hairP.u.uWave, P.wave); gl.uniform1f(hairP.u.uClump, P.clump);
+  gl.uniform3fv(hairP.u.uBodyP, head.pos);
+  gl.bindVertexArray(hairVAO);
+  gl.drawArraysInstanced(gl.LINE_STRIP, 0, RS+1, nChildren);
+  gl.bindVertexArray(null);
+}
+
+// ---------------------------------------------------------------- boot
+requestAnimationFrame(() => setTimeout(() => {
+  try {
+    HG = makeGrid(headSDF, [-1.0,-1.25,-1.1], 0.032, [63,76,75]);
+    BG = makeGrid(bodyColSDF, [-2.0,-4.9,-0.9], 0.05, [81,94,37]);
+    sdfTex = upload3D(HG); bodyTex = upload3D(BG);
+    headM = traceMesh(HG, headSDF, [0,-0.08,0.04], 360, 260, 1.7);
+    bodyM = [traceMesh(BG, bodySDF, [0,-1.6,-0.05], 240, 160, 1.9)];
+    eyeM = EYES.map(c => sphereMesh(c, EYE_R));
+    updateHeadXf(); buildGuides(); allocGuideTex(); buildChildren();
+    msg.remove(); requestAnimationFrame(t => { last = t; frame(t); });
+  } catch (err) { msg.textContent = 'Error: ' + err.message; console.error(err); }
+}, 30));
+}
+</script>
+</body>
+</html>

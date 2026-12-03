@@ -1,0 +1,28 @@
+# Strand Hair Simulator
+
+A real-time, strand-based human hair simulator that runs in the browser. It's a single HTML file with no dependencies (WebGL2).
+
+**Live:** https://ameertamoorkhan.github.io/strand-hair-simulator/
+
+## Physics
+- About 840 simulated guide strands (25 points each), solved at 120 steps per second with Dynamic Follow-The-Leader (Müller et al. 2012). Strands can't stretch, and damping is built in.
+- Strands resist bending only near the root, and hair resting on the scalp grips the head through friction.
+- Hair collides with a sculpted head and upper body. The shapes are stored as signed distance fields: precomputed 3D grids that give the distance to the surface from any point.
+- Hair interacts with hair through a voxel grid that adds friction between strands and keeps the hair full.
+- Gravity, air drag and gusty wind.
+- An invisible rounded shield keeps the space in front of the face clear.
+
+## Rendering
+- Up to 80k drawn strands, each following its 3 nearest simulated strands on the same side of the part, drawn with instanced line strips.
+- Clumped locks, S-waves, curls, frizz and flyaways.
+- Hair shading based on Marschner's model (white shine, coloured shine, light through the hair), self-shadowing from the hair's density, and shadows from the head.
+- The face shape, the skin shading and the eyes (which follow the camera) are all generated in code.
+
+## Interaction
+- **Drag the hair** to grab a lock and pull it; it falls back naturally when released.
+- Drag elsewhere to orbit, right/shift-drag to move the head, ctrl-drag to turn it, scroll to zoom.
+- Head motions: shake, nod, hair flip, jump, idle sway.
+- Controls for hair colour, length, waves, curl, frizz, clumping, strand count, stiffness, damping, friction, volume, gravity, wind, skin tone, eye colour and light angle.
+
+## Run locally
+Open `index.html` in any browser that supports WebGL2.
